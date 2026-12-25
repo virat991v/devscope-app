@@ -40,9 +40,27 @@ function friendly(code: string | undefined, status: number): string {
     case "oauth_not_configured": return "That login option is not set up yet — use email for now.";
     case "unauthorized": return "Please log in again.";
     case "forbidden": return "You don't have access to that.";
+    case "invalid_username": return "Username can contain letters, numbers, dots, dashes and underscores.";
+    case "username_required": return "Enter your username for this source.";
+    case "invalid_source": return "Choose a valid source.";
     default: return `Something went wrong (${status}). Please try again.`;
   }
 }
 
 export const authUrl = (provider: "google" | "github", role: string, inviteToken?: string) =>
   `${API_BASE}/auth/${provider}/start?role=${role}${inviteToken ? `&invite=${encodeURIComponent(inviteToken)}` : ""}`;
+
+export type SourceId = "github" | "leetcode" | "hackerrank" | "linkedin" | "certificates";
+export interface ApiConnection {
+  source: SourceId;
+  external_username: string | null;
+  verification_status: "pending" | "verified" | "failed" | "revoked";
+  connected_at: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+export interface TeacherStudent {
+  id: string; email: string; display_name: string;
+  classes: { id: string; name: string; joined_at: string }[];
+}
+export interface Member { id: string; email: string; display_name: string; joined_at: string }

@@ -120,3 +120,30 @@ Email+password works with no setup. For OAuth buttons:
 
 Deploy: `cd apps/api && wrangler deploy` · web: `npm run build:web`
 then Pages. Verify auth crypto: `node --test apps/api/test/crypto.test.mjs`
+
+## Page map (app shell, role-specific)
+
+Public: `/` landing · `/login` · `/join/<token>` invite (token preserved
+through login). Logged-in pages share an app shell (top nav with role
+badge + logout, sidebar that differs by role; wrong role gets a blocked
+panel, never the other role's data).
+
+Student: `/dashboard` overview (honest no-score state, connection
+summary, next steps, my classes) · `/analyzer` source tabs + rubric
+/1000 (missing = unavailable, never zero) · `/report` progress report ·
+`/resume` paper preview + download (disabled until evidence) ·
+`/connections` GitHub/LeetCode/HackerRank/LinkedIn/certificates
+(save/disconnect, pending verification; certificate file upload waits
+for R2 — metadata only for now) · `/classes` my classes + join ·
+`/classes/<id>` class detail · `/setup` guided setup checklist.
+
+Teacher: `/dashboard` overview (real class/student totals, create
+class) · `/classes` my classes + create · `/classes/<id>` members
+table (search, student clickable) · `/teacher/students` all students
+across own classes only · `/teacher/students/<id>` student profile
+(classes, connection status, Analyzer/report/resume empty states).
+
+API additions: `GET/POST/DELETE /connections` (student, own rows only;
+`secret_ref` never returned), `GET /teacher/students` (own classes
+only, fail-closed), `GET /teacher/students/:id` now also returns
+shared classes + connection status. CORS allows DELETE.

@@ -37,7 +37,7 @@ function withCors(req: Request, res: Response): Response {
   if (!origin) return res;
   const h = new Headers(res.headers);
   h.set("access-control-allow-origin", origin);
-  h.set("access-control-allow-methods", "GET,POST,OPTIONS");
+  h.set("access-control-allow-methods", "GET,POST,DELETE,OPTIONS");
   h.set("access-control-allow-headers", "content-type,authorization");
   h.set("vary", "origin");
   return new Response(res.body, { status: res.status, headers: h });
@@ -337,6 +337,92 @@ async function getClass(env: Env, user: UserRow, classId: string): Promise<Respo
   return json({ class: cls, viewerRole: "student", membership: { joined_at: membership.joined_at } });
 }
 
+
+// ---------- connections (student-owned) ----------
+const SOURCES = ["github", "leetcode", "hackerrank", "linkedin", "certificates"] as const;
+type Source = typeof SOURCES[number];
+const isSource = (v: unknown): v is Source => typeof v === "string" && (SOURCES as readonly string[]).includes(v);
+
+async function listConnections(env: Env, user: UserRow): Promise<Response> {
+  const rows = await env.DB.prepare(
+    `SELECT source, external_username, verification_status, connected_at, created_at, updated_at
+     FROM connected_accounts WHERE student_id = ?1 ORDER BY source`).bind(user.id).all();
+  // secret_ref is never selected or returned.
+  return json({ connections: rows.results });
+}
+
+async function saveConnection(req: Request, env: Env, user: UserRow): Promise<Response> {
+  const b = await readJson(req);
+  if (!b || !isSource(b.source)) return err("invalid_source", 400, { message: "Choose a valid source." });
+  const source = b.source;
+  // For certificates this field holds the file name only (metadata record;
+  // the file itself is not uploaded until R2 is enabled in Phase 2).
+  const username = str(b.username) || str(b.externalUsername) || str(b.filename);
+  if (!username || username.length > 200)
+    return err("username_required", 400, { message: source === "certificates" ? "Choose a certificate file first." : "Enter your username for this source." });
+  if (source !== "certificates" && !/^[A-Za-z0-9._\-]{1,100}$/.test(username))
+    return err("invalid_username", 400, { message: "Username can contain letters, numbers, dots, dashes and underscores." });
+  await env.DB.prepare(
+    `INSERT INTO connected_accounts (id, student_id, source, external_username, verification_status, connected_at)
+     VALUES (?1,?2,?3,?4,'pending',datetime('now'))
+     ON CONFLICT(student_id, source) DO UPDATE SET
+       external_username = excluded.external_username,
+       verification_status = 'pending',
+       connected_at = datetime('now'),
+       updated_at = datetime('now')`)
+    .bind(crypto.randomUUID(), user.id, source, username).run();
+  const row = await env.DB.prepare(
+    `SELECT source, external_username, verification_status, connected_at, created_at, updated_at
+     FROM connected_accounts WHERE student_id = ?1 AND source = ?2`).bind(user.id, source).first();
+  return json({ connection: row, status: "pending_verification" }, 201);
+}
+
+async function deleteConnection(req: Request, env: Env, user: UserRow): Promise<Response> {
+  const source = new URL(req.url).searchParams.get("source");
+  if (!isSource(source)) return err("invalid_source", 400, { message: "Choose a valid source." });
+  const res = await env.DB.prepare("DELETE FROM connected_accounts WHERE student_id = ?1 AND source = ?2")
+    .bind(user.id, source).run();
+  return json({ ok: true, source, deleted: (res.meta.changes ?? 0) > 0 });
+}
+
+// ---------- teacher students (own classes only, fail closed) ----------
+async function teacherStudents(env: Env, user: UserRow): Promise<Response> {
+  const rows = await env.DB.prepare(
+    `SELECT u.id, u.email, u.display_name,
+            GROUP_CONCAT(c.id || '|' || c.name || '|' || m.joined_at, ';;') AS classes_raw
+     FROM class_teachers ct
+     JOIN memberships m ON m.class_id = ct.class_id
+     JOIN users u ON u.id = m.student_id
+     JOIN classes c ON c.id = ct.class_id
+     WHERE ct.teacher_id = ?1
+     GROUP BY u.id ORDER BY u.display_name`).bind(user.id)
+    .all<{ id: string; email: string; display_name: string; classes_raw: string }>();
+  const students = rows.results.map((s) => ({
+    id: s.id, email: s.email, display_name: s.display_name,
+    classes: s.classes_raw.split(";;").map((part) => {
+      const [id, name, joined_at] = part.split("|");
+      return { id, name, joined_at };
+    }),
+  }));
+  return json({ students, total: students.length });
+}
+
+async function teacherStudentDetail(env: Env, user: UserRow, studentId: string): Promise<Response> {
+  if (!(await teacherCanViewStudent(env, user.id, studentId)))
+    return err("forbidden", 403, { reason: "not_your_class_member" }); // fail closed
+  const student = await env.DB.prepare("SELECT * FROM users WHERE id = ?1").bind(studentId).first<UserRow>();
+  if (!student) return err("not_found", 404);
+  const classes = await env.DB.prepare(
+    `SELECT c.id, c.name, m.joined_at FROM class_teachers ct
+     JOIN memberships m ON m.class_id = ct.class_id
+     JOIN classes c ON c.id = ct.class_id
+     WHERE ct.teacher_id = ?1 AND m.student_id = ?2 ORDER BY c.name`).bind(user.id, studentId).all();
+  const connections = await env.DB.prepare(
+    `SELECT source, external_username, verification_status, connected_at
+     FROM connected_accounts WHERE student_id = ?1 ORDER BY source`).bind(studentId).all();
+  return json({ student: publicUser(student), classes: classes.results, connections: connections.results });
+}
+
 // ---------- router ----------
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -400,15 +486,30 @@ async function route(req: Request, env: Env): Promise<Response> {
     const user = await getSessionUser(req, env);
     return requireRole(user, "teacher") ?? classMembers(env, user!, membersMatch[1]);
   }
+
+  // Connections (student only; own rows only)
+  if (r === "GET /connections") {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "student") ?? listConnections(env, user!);
+  }
+  if (r === "POST /connections") {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "student") ?? saveConnection(req, env, user!);
+  }
+  if (r === "DELETE /connections") {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "student") ?? deleteConnection(req, env, user!);
+  }
+  if (r === "GET /teacher/students") {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "teacher") ?? teacherStudents(env, user!);
+  }
   const studentMatch = url.pathname.match(/^\/teacher\/students\/([^/]+)$/);
   if (req.method === "GET" && studentMatch) {
     const user = await getSessionUser(req, env);
     const denied = requireRole(user, "teacher");
     if (denied) return denied;
-    if (!(await teacherCanViewStudent(env, user!.id, studentMatch[1])))
-      return err("forbidden", 403, { reason: "not_your_class_member" });
-    const student = await env.DB.prepare("SELECT * FROM users WHERE id = ?1").bind(studentMatch[1]).first<UserRow>();
-    return student ? json({ student: publicUser(student) }) : err("not_found", 404);
+    return teacherStudentDetail(env, user!, decodeURIComponent(studentMatch[1]));
   }
 
   return err("not_found", 404, { route: r });

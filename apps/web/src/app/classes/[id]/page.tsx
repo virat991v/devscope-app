@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { api, clearToken, getToken, ApiError, type ApiClass } from "@/lib/api";
+import { useParams } from "next/navigation";
+import AppShell from "@/components/AppShell";
+import { PageHeader, Card } from "@/components/AppUI";
+import { api, ApiError, type ApiClass, type Member } from "@/lib/api";
 
-interface Member { id: string; email: string; display_name: string; joined_at: string }
 interface ClassDetail {
   class: ApiClass;
   viewerRole: "teacher" | "student";
@@ -12,99 +13,121 @@ interface ClassDetail {
   membership?: { joined_at: string };
 }
 
-export default function ClassPage() {
-  const router = useRouter();
+function ClassInner() {
   const params = useParams<{ id: string }>();
   const [detail, setDetail] = useState<ClassDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
-    if (!getToken()) { router.push("/login"); return; }
     api<ClassDetail>(`/classes/${encodeURIComponent(params.id)}`)
       .then(setDetail)
-      .catch((err) => {
-        if (err instanceof ApiError && err.status === 401) {
-          clearToken(); router.push("/login"); return;
-        }
-        setError(err instanceof ApiError ? err.message : "Could not load this class.");
-      });
-  }, [params.id, router]);
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not load this class."));
+  }, [params.id]);
 
   if (error) {
     return (
-      <main className="max-w-3xl mx-auto px-6 py-16">
-        <p className="eyebrow">{"// Class"}</p>
+      <div>
+        <PageHeader eyebrow="Class" title="Could not open this class" />
         <p role="alert" className="text-error mt-6">{error}</p>
-        <Link href="/dashboard" className="inline-block mt-6 border border-white/20 rounded-full px-5 py-2 min-h-[40px]">
-          ← Back to dashboard
+        <Link href="/classes" className="inline-flex items-center mt-6 border border-white/20 rounded-full px-5 py-2 min-h-[40px]">
+          ← Back to my classes
         </Link>
-      </main>
+      </div>
     );
   }
-  if (!detail) return <p className="eyebrow px-6 py-16">{"// Loading class…"}</p>;
+  if (!detail) return <p className="eyebrow">{"// Loading class…"}</p>;
 
   const { class: cls, viewerRole, members, membership } = detail;
+  const visibleMembers = (members ?? []).filter((m) =>
+    `${m.display_name} ${m.email}`.toLowerCase().includes(search.toLowerCase()));
+
   return (
-    <main className="max-w-3xl mx-auto px-6 py-16">
-      <Link href="/dashboard" className="text-muted text-sm hover:text-white">← Back to dashboard</Link>
-      <p className="eyebrow mt-8">{"// Class"}</p>
-      <h1 className="text-3xl font-bold mt-3">{cls.name}</h1>
-      <p className="text-muted mt-1">
-        {cls.member_count ?? 0} students · You are the {viewerRole}
-        {cls.created_at ? ` · Created ${cls.created_at}` : ""}
-      </p>
+    <div className="space-y-6">
+      <Link href="/classes" className="text-muted text-sm hover:text-white">← Back to my classes</Link>
+      <PageHeader eyebrow="Class" title={cls.name}
+        sub={`${cls.member_count ?? 0} students · You are the ${viewerRole}${cls.created_at ? ` · Created ${cls.created_at}` : ""}`} />
 
       {viewerRole === "teacher" ? (
         <>
-          <section className="bg-charcoal border border-white/10 rounded-card p-6 mt-10">
-            <h2 className="font-bold">Students</h2>
-            {!members || members.length === 0
-              ? <p className="text-muted text-sm mt-3">No students joined yet. Share the invite link from your dashboard.</p>
-              : (
-                <ul className="mt-4 space-y-3 text-sm">
-                  {members.map((m) => (
-                    <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/5 pb-3">
-                      <span>{m.display_name} <span className="text-muted">· {m.email}</span></span>
-                      <span className="text-muted">Joined {m.joined_at}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-          </section>
-          <section className="bg-charcoal border border-white/10 rounded-card p-6 mt-6">
+          <Card>
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <h2 className="font-bold">Students ({members?.length ?? 0})</h2>
+              <input value={search} onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search students" aria-label="Search students"
+                className="bg-ink border border-white/15 rounded-control px-4 py-2.5 min-h-[40px]" />
+            </div>
+            {!members || members.length === 0 ? (
+              <p className="text-muted text-sm mt-4">No students joined yet. Share the invite link shown when you created this class.</p>
+            ) : visibleMembers.length === 0 ? (
+              <p className="text-muted text-sm mt-4">No students match “{search}”.</p>
+            ) : (
+              <div className="overflow-x-auto mt-4">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-muted border-b border-white/10">
+                      <th className="py-2 pr-4 font-medium">Student</th>
+                      <th className="py-2 pr-4 font-medium">Email</th>
+                      <th className="py-2 font-medium">Joined</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleMembers.map((m) => (
+                      <tr key={m.id} className="border-b border-white/5">
+                        <td className="py-3 pr-4">
+                          <Link href={`/teacher/students/${m.id}`} className="font-medium hover:text-electric">
+                            {m.display_name} <span aria-hidden="true">→</span>
+                          </Link>
+                        </td>
+                        <td className="py-3 pr-4 text-muted">{m.email}</td>
+                        <td className="py-3 text-muted">{m.joined_at}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+          <Card>
             <h2 className="font-bold">Invite link</h2>
             <p className="text-muted text-sm mt-2">
               Invite links are shown once when a class is created. Regenerating or
               revoking an invite link arrives in a later phase — for now, create a
               new class if a link leaks.
             </p>
-          </section>
+            <Link href="/classes" className="inline-block mt-4 text-sm underline underline-offset-4">Create another class →</Link>
+          </Card>
         </>
       ) : (
         <>
-          <section className="bg-electric rounded-card p-6 mt-10">
-            <p className="eyebrow">{"// Membership"}</p>
+          <section className="bg-electric rounded-card p-6">
+            <p className="eyebrow text-white/70">{"// Membership"}</p>
             <h2 className="font-bold text-xl mt-2">You&apos;re in this class ✅</h2>
             {membership && <p className="text-white/80 text-sm mt-1">Joined {membership.joined_at}</p>}
-          </section>
-          <section className="bg-charcoal border border-white/10 rounded-card p-6 mt-6">
-            <h2 className="font-bold">Analyzer &amp; connections — Phase 2</h2>
-            <p className="text-muted text-sm mt-2">
-              Next, you will connect GitHub, LeetCode/HackerRank, LinkedIn and
-              certificates here. DEVSCOPE then builds your evidence-backed score,
-              progress report and auto-updated resume. Nothing to do yet — your
-              teacher can already see that you joined.
+            <p className="text-white/80 text-sm mt-2">
+              Your teacher can see your Analyzer, progress report and resume for
+              this class once your sources are connected and analysed.
             </p>
-            <ol className="text-sm mt-4 space-y-2 list-decimal list-inside text-muted">
-              <li>Connect GitHub (official OAuth)</li>
-              <li>Add LeetCode / HackerRank usernames</li>
-              <li>Upload certificates + LinkedIn profile</li>
-              <li>Get your DEVSCOPE score and report</li>
-            </ol>
           </section>
+          <Card>
+            <h2 className="font-bold">Your next steps</h2>
+            <ol className="text-sm mt-4 space-y-2 list-decimal list-inside text-muted">
+              <li><Link href="/connections" className="text-white hover:underline underline-offset-4">Connect GitHub, LinkedIn and a coding platform</Link></li>
+              <li><Link href="/setup" className="text-white hover:underline underline-offset-4">Finish guided setup</Link></li>
+              <li><Link href="/analyzer" className="text-white hover:underline underline-offset-4">Check your Analyzer</Link> — score after verification (Phase 3)</li>
+              <li><Link href="/report" className="text-white hover:underline underline-offset-4">Progress report</Link> and <Link href="/resume" className="text-white hover:underline underline-offset-4">resume</Link> follow from real evidence</li>
+            </ol>
+          </Card>
         </>
       )}
-      <p className="eyebrow mt-12">{"// Analyzer, connections and reports arrive in Phase 2–4"}</p>
-    </main>
+    </div>
+  );
+}
+
+export default function ClassPage() {
+  return (
+    <AppShell>
+      <ClassInner />
+    </AppShell>
   );
 }

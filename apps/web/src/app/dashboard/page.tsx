@@ -1,147 +1,149 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, clearToken, getToken, setToken, ApiError, type ApiClass, type ApiUser } from "@/lib/api";
+import AppShell, { useAppUser } from "@/components/AppShell";
+import { PageHeader, Card, StatusPill } from "@/components/AppUI";
+import { CreateClassPanel, JoinClassPanel, ClassList } from "@/components/ClassPanels";
+import { api, type ApiClass, type ApiConnection } from "@/lib/api";
+import { SOURCES } from "@/lib/sources";
 
-interface Member { id: string; email: string; display_name: string; joined_at: string }
-
-export default function DashboardPage() {
-  const router = useRouter();
-  const [user, setUser] = useState<ApiUser | null>(null);
+function StudentOverview() {
+  const user = useAppUser()!;
   const [classes, setClasses] = useState<ApiClass[]>([]);
-  const [members, setMembers] = useState<Record<string, Member[]>>({});
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [connections, setConnections] = useState<ApiConnection[]>([]);
 
   const load = useCallback(async () => {
-    const me = await api<{ user: ApiUser }>("/auth/me");
-    setUser(me.user);
-    const res = await api<{ classes: ApiClass[] }>("/classes");
-    setClasses(res.classes);
+    const [c, conn] = await Promise.all([
+      api<{ classes: ApiClass[] }>("/classes"),
+      api<{ connections: ApiConnection[] }>("/connections").catch(() => ({ connections: [] })),
+    ]);
+    setClasses(c.classes);
+    setConnections(conn.connections);
   }, []);
+  useEffect(() => { load().catch(() => {}); }, [load]);
 
-  useEffect(() => {
-    // OAuth callback lands here with #token=... (&invite=...). Store + clean URL.
-    if (window.location.hash.includes("token=")) {
-      const params = new URLSearchParams(window.location.hash.slice(1));
-      const token = params.get("token");
-      const invite = params.get("invite");
-      if (token) setToken(token);
-      history.replaceState(null, "", window.location.pathname);
-      if (token && invite) {
-        api("/join", { method: "POST", body: JSON.stringify({ token: invite }) })
-          .catch((e) => setError(e instanceof ApiError ? e.message : "Could not join class."))
-          .finally(() => load().catch(() => router.push("/login")));
-        return;
-      }
-    }
-    if (!getToken()) { router.push("/login"); return; }
-    load().catch(() => { clearToken(); router.push("/login"); });
-  }, [load, router]);
+  const bySource = new Map(connections.map((c) => [c.source, c]));
+  const connected = connections.length;
 
-  async function createClass(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setBusy(true); setError(null);
-    const form = e.currentTarget;
-    const name = String(new FormData(form).get("name") ?? "");
-    try {
-      const res = await api<{ class: ApiClass; inviteToken: string }>("/classes",
-        { method: "POST", body: JSON.stringify({ name }) });
-      setInviteLink(`${window.location.origin}/join/${res.inviteToken}`);
-      form.reset();
-      await load();
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not create class."); }
-    finally { setBusy(false); }
-  }
-
-  async function joinByToken(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setBusy(true); setError(null);
-    const form = e.currentTarget;
-    const raw = String(new FormData(form).get("token") ?? "").trim();
-    const token = raw.includes("/join/") ? raw.split("/join/")[1] : raw;
-    try {
-      await api("/join", { method: "POST", body: JSON.stringify({ token }) });
-      form.reset();
-      await load();
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not join class."); }
-    finally { setBusy(false); }
-  }
-
-  async function showMembers(classId: string) {
-    try {
-      const res = await api<{ members: Member[] }>(`/classes/${classId}/members`);
-      setMembers((m) => ({ ...m, [classId]: res.members }));
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Could not load members."); }
-  }
-
-  async function logout() {
-    await api("/auth/logout", { method: "POST" }).catch(() => {});
-    clearToken(); router.push("/login");
-  }
-
-  const input = "bg-ink border border-white/15 rounded-control px-4 py-3 min-h-[40px] flex-1";
-  if (!user) return <p className="eyebrow px-6 py-16">{"// Loading…"}</p>;
   return (
-    <main className="max-w-3xl mx-auto px-6 py-16">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="eyebrow">{"// Dashboard"}</p>
-          <h1 className="text-3xl font-bold mt-3">{user.displayName}</h1>
-          <p className="text-muted mt-1">{user.email} · <span className="capitalize">{user.role}</span></p>
+    <div className="space-y-6">
+      <PageHeader eyebrow="Student overview" title={`Hello, ${user.displayName}`}
+        sub="Your evidence-backed developer profile, in one place." />
+
+      <section className="bg-electric rounded-card p-8">
+        <p className="eyebrow text-white/70">{"// DEVSCOPE score"}</p>
+        <h2 className="text-3xl font-bold mt-3">No score yet — connect your sources</h2>
+        <p className="text-white/80 mt-2 max-w-2xl">
+          Your score is built only from real evidence (GitHub, LeetCode/HackerRank,
+          LinkedIn, certificates). Missing sources are labelled unavailable and
+          excluded — never scored as zero. Connect sources to get your first score.
+        </p>
+        <div className="flex gap-3 mt-6 flex-wrap">
+          <Link href="/connections" className="bg-white text-electric rounded-full px-6 py-3 min-h-[40px] inline-flex items-center">Connect sources →</Link>
+          <Link href="/analyzer" className="border border-white/40 rounded-full px-6 py-3 min-h-[40px] inline-flex items-center">Open Analyzer</Link>
         </div>
-        <button onClick={logout} className="border border-white/20 rounded-full px-5 py-2 min-h-[40px]">Log out</button>
+      </section>
+
+      <div className="grid md:grid-cols-2 gap-6">
+        <Card>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-bold">Connections</h2>
+            <span className="font-mono text-sm text-muted">{connected} / {SOURCES.length}</span>
+          </div>
+          <ul className="mt-4 space-y-3 text-sm">
+            {SOURCES.map((s) => (
+              <li key={s.id} className="flex items-center justify-between gap-3">
+                <span>{s.label}{s.required && <span className="text-muted"> · required</span>}</span>
+                <StatusPill connection={bySource.get(s.id)} />
+              </li>
+            ))}
+          </ul>
+          <Link href="/connections" className="inline-block mt-5 text-sm underline underline-offset-4">Manage connections →</Link>
+        </Card>
+
+        <Card>
+          <h2 className="font-bold">Next steps</h2>
+          <ol className="mt-4 space-y-3 text-sm list-none">
+            {[
+              { done: connected > 0, label: "Connect GitHub + LinkedIn", href: "/connections" },
+              { done: bySource.has("leetcode") || bySource.has("hackerrank"), label: "Add LeetCode or HackerRank username", href: "/connections" },
+              { done: bySource.has("certificates"), label: "Add your certificates", href: "/connections" },
+              { done: classes.length > 0, label: "Join your teacher's class", href: "/classes" },
+              { done: false, label: "Run the Analyzer (Phase 3)", href: "/analyzer" },
+            ].map((step) => (
+              <li key={step.label} className="flex items-center gap-3">
+                <span aria-hidden className={step.done ? "text-success" : "text-muted"}>{step.done ? "✓" : "○"}</span>
+                <Link href={step.href} className="hover:underline underline-offset-4">{step.label}</Link>
+              </li>
+            ))}
+          </ol>
+          <Link href="/setup" className="inline-block mt-5 text-sm underline underline-offset-4">Guided setup →</Link>
+        </Card>
       </div>
 
-      {error && <p role="alert" className="text-error text-sm mt-6">{error}</p>}
+      <JoinClassPanel onJoined={load} />
 
-      {user.role === "teacher" ? (
-        <section className="bg-charcoal border border-white/10 rounded-card p-6 mt-10">
-          <h2 className="font-bold">Create a class</h2>
-          <form onSubmit={createClass} className="flex gap-3 mt-4">
-            <input name="name" required maxLength={120} placeholder="Class name, e.g. SE-A 2026" className={input} />
-            <button disabled={busy} className="bg-electric rounded-full px-6 min-h-[40px] disabled:opacity-60">Create</button>
-          </form>
-          {inviteLink && (
-            <p className="text-sm mt-4 break-all">
-              <span className="text-success">Invite link (shown once, share with students):</span><br />
-              <span className="font-mono">{inviteLink}</span>
-            </p>
-          )}
-        </section>
-      ) : (
-        <section className="bg-charcoal border border-white/10 rounded-card p-6 mt-10">
-          <h2 className="font-bold">Join a class</h2>
-          <form onSubmit={joinByToken} className="flex gap-3 mt-4">
-            <input name="token" required placeholder="Paste invite link or token" className={input} />
-            <button disabled={busy} className="bg-electric rounded-full px-6 min-h-[40px] disabled:opacity-60">Join</button>
-          </form>
-        </section>
-      )}
-
-      <section className="mt-10">
-        <h2 className="font-bold">{user.role === "teacher" ? "Your classes" : "Your classes"}</h2>
-        {classes.length === 0
-          ? <p className="text-muted mt-3">{user.role === "teacher" ? "No classes yet — create your first one above." : "Not in any class yet — paste an invite link above."}</p>
-          : <ul className="space-y-3 mt-4">{classes.map((c) => (
-              <li key={c.id} className="bg-charcoal border border-white/10 rounded-card p-5">
-                <div className="flex items-center justify-between gap-4">
-                  <Link href={`/classes/${c.id}`} className="font-medium hover:text-electric">
-                    {c.name} <span aria-hidden="true">→</span>
-                  </Link>
-                  {user.role === "teacher" && (
-                    <span className="text-muted text-sm">{c.member_count ?? 0} students
-                      <button onClick={() => showMembers(c.id)} className="text-white border border-white/20 rounded-full px-4 py-1 ml-3 min-h-[32px]">Members</button>
-                    </span>)}
-                </div>
-                {members[c.id] && (members[c.id].length === 0
-                  ? <p className="text-muted text-sm mt-3">No students joined yet.</p>
-                  : <ul className="mt-3 space-y-1 text-sm">{members[c.id].map((m) => (
-                      <li key={m.id}>{m.display_name} <span className="text-muted">· {m.email}</span></li>))}</ul>)}
-              </li>))}
-            </ul>}
+      <section>
+        <h2 className="font-bold text-lg">My classes</h2>
+        <ClassList classes={classes} role="student" />
       </section>
-      <p className="eyebrow mt-12">{"// Analyzer, connections and reports arrive in Phase 2–4"}</p>
-    </main>
+    </div>
+  );
+}
+
+function TeacherOverview() {
+  const user = useAppUser()!;
+  const [classes, setClasses] = useState<ApiClass[]>([]);
+  const [totalStudents, setTotalStudents] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    const [c, s] = await Promise.all([
+      api<{ classes: ApiClass[] }>("/classes"),
+      api<{ total: number }>("/teacher/students").catch(() => ({ total: 0 })),
+    ]);
+    setClasses(c.classes);
+    setTotalStudents(s.total);
+  }, []);
+  useEffect(() => { load().catch(() => {}); }, [load]);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader eyebrow="Teacher overview" title={`Hello, ${user.displayName}`}
+        sub="Your classes and only your class members — student data stays private to their class teacher." />
+
+      <div className="grid grid-cols-2 gap-6">
+        <Card>
+          <p className="eyebrow">{"// Classes"}</p>
+          <p className="text-5xl font-bold mt-3 font-mono">{classes.length}</p>
+          <Link href="/classes" className="inline-block mt-3 text-sm underline underline-offset-4">View my classes →</Link>
+        </Card>
+        <Card>
+          <p className="eyebrow">{"// Students"}</p>
+          <p className="text-5xl font-bold mt-3 font-mono">{totalStudents ?? "…"}</p>
+          <Link href="/teacher/students" className="inline-block mt-3 text-sm underline underline-offset-4">View all students →</Link>
+        </Card>
+      </div>
+
+      <CreateClassPanel onCreated={load} />
+
+      <section>
+        <h2 className="font-bold text-lg">My classes</h2>
+        <ClassList classes={classes} role="teacher" />
+      </section>
+    </div>
+  );
+}
+
+function DashboardInner() {
+  const user = useAppUser();
+  if (!user) return null;
+  return user.role === "teacher" ? <TeacherOverview /> : <StudentOverview />;
+}
+
+export default function DashboardPage() {
+  return (
+    <AppShell>
+      <DashboardInner />
+    </AppShell>
   );
 }
