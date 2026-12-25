@@ -10,9 +10,10 @@ binding = "DB"
 database_name = "devscope"
 database_id = "0be6b91c-7d0c-4183-9924-5e31e13dbc66"
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "devscope-files"
+# R2 not enabled yet (Virat skipped 2026-12-25; enable in dashboard, create bucket, uncomment)
+# [[r2_buckets]]
+# binding = "FILES"
+# bucket_name = "devscope-files"
 
 [[queues.producers]]
 binding = "JOBS"
