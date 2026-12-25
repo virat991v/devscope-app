@@ -42,12 +42,13 @@ export default function DashboardPage() {
 
   async function createClass(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError(null);
-    const name = String(new FormData(e.currentTarget).get("name") ?? "");
+    const form = e.currentTarget;
+    const name = String(new FormData(form).get("name") ?? "");
     try {
       const res = await api<{ class: ApiClass; inviteToken: string }>("/classes",
         { method: "POST", body: JSON.stringify({ name }) });
       setInviteLink(`${window.location.origin}/join/${res.inviteToken}`);
-      e.currentTarget.reset();
+      form.reset();
       await load();
     } catch (err) { setError(err instanceof ApiError ? err.message : "Could not create class."); }
     finally { setBusy(false); }
@@ -59,7 +60,7 @@ export default function DashboardPage() {
     const token = raw.includes("/join/") ? raw.split("/join/")[1] : raw;
     try {
       await api("/join", { method: "POST", body: JSON.stringify({ token }) });
-      e.currentTarget.reset();
+      form.reset();
       await load();
     } catch (err) { setError(err instanceof ApiError ? err.message : "Could not join class."); }
     finally { setBusy(false); }
