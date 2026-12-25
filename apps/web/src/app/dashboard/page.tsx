@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { api, clearToken, getToken, setToken, ApiError, type ApiClass, type ApiUser } from "@/lib/api";
 
 interface Member { id: string; email: string; display_name: string; joined_at: string }
@@ -125,7 +126,9 @@ export default function DashboardPage() {
           : <ul className="space-y-3 mt-4">{classes.map((c) => (
               <li key={c.id} className="bg-charcoal border border-white/10 rounded-card p-5">
                 <div className="flex items-center justify-between gap-4">
-                  <span className="font-medium">{c.name}</span>
+                  <Link href={`/classes/${c.id}`} className="font-medium hover:text-electric">
+                    {c.name} <span aria-hidden="true">→</span>
+                  </Link>
                   {user.role === "teacher" && (
                     <span className="text-muted text-sm">{c.member_count ?? 0} students
                       <button onClick={() => showMembers(c.id)} className="text-white border border-white/20 rounded-full px-4 py-1 ml-3 min-h-[32px]">Members</button>

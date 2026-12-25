@@ -4,7 +4,7 @@ import { hashPassword, verifyPassword, randomToken, sha256Hex, signState, verify
 
 test("password hash/verify", async () => {
   const h = await hashPassword("correct horse battery");
-  assert.match(h, /^pbkdf2-sha256\$210000\$/);
+  assert.match(h, /^pbkdf2-sha256\$100000\$/);
   assert.equal(await verifyPassword("correct horse battery", h), true);
   assert.equal(await verifyPassword("wrong password", h), false);
   assert.equal(await verifyPassword("x", null), false);

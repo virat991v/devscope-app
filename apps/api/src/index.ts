@@ -310,6 +310,33 @@ async function classMembers(env: Env, user: UserRow, classId: string): Promise<R
   return json({ members: rows.results });
 }
 
+async function getClass(env: Env, user: UserRow, classId: string): Promise<Response> {
+  const cls = await env.DB.prepare(
+    `SELECT c.id, c.name, c.created_by, c.created_at,
+            (SELECT COUNT(*) FROM memberships m WHERE m.class_id = c.id) AS member_count
+     FROM classes c WHERE c.id = ?1`).bind(classId)
+    .first<{ id: string; name: string; created_by: string; created_at: string; member_count: number }>();
+  if (!cls) return err("not_found", 404);
+
+  if (user.role === "teacher") {
+    const owns = await env.DB.prepare("SELECT 1 AS ok FROM class_teachers WHERE class_id = ?1 AND teacher_id = ?2")
+      .bind(classId, user.id).first();
+    if (!owns) return err("forbidden", 403, { reason: "not_your_class" }); // fail closed
+    const rows = await env.DB.prepare(
+      `SELECT u.id, u.email, u.display_name, m.joined_at
+       FROM memberships m JOIN users u ON u.id = m.student_id
+       WHERE m.class_id = ?1 ORDER BY u.display_name`).bind(classId).all();
+    return json({ class: cls, viewerRole: "teacher", members: rows.results });
+  }
+
+  const membership = await env.DB.prepare(
+    "SELECT joined_at FROM memberships WHERE class_id = ?1 AND student_id = ?2")
+    .bind(classId, user.id).first<{ joined_at: string }>();
+  if (!membership) return err("forbidden", 403, { reason: "not_a_member" }); // fail closed
+  // Student view: own membership only — never the full roster or classmates' emails.
+  return json({ class: cls, viewerRole: "student", membership: { joined_at: membership.joined_at } });
+}
+
 // ---------- router ----------
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -362,6 +389,11 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (r === "POST /join" || r === "POST /classes/join") {
     const user = await getSessionUser(req, env);
     return requireRole(user, "student") ?? joinClass(req, env, user!);
+  }
+  const classMatch = url.pathname.match(/^\/classes\/([^/]+)$/);
+  if (req.method === "GET" && classMatch) {
+    const user = await getSessionUser(req, env);
+    return user ? getClass(env, user, decodeURIComponent(classMatch[1])) : err("unauthorized", 401);
   }
   const membersMatch = url.pathname.match(/^\/classes\/([^/]+)\/members$/);
   if (req.method === "GET" && membersMatch) {
