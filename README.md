@@ -52,6 +52,7 @@ sqlite3 /tmp/devscope.db < db/migrations/0001_init.sql
   `NEXT_PUBLIC_TURNSTILE_SITE_KEY`
 - api (`.dev.vars` locally, `wrangler secret put` in prod):
   `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET`,
+  `LINKEDIN_CLIENT_ID/SECRET`,
   `SESSION_SECRET`, `TURNSTILE_SECRET_KEY`,
   `ANALYZER_BASE_URL`, `ANALYZER_SHARED_SECRET`
 - analyzer (`.env`): `ANALYZER_SHARED_SECRET`, `AI_PROVIDER`, `AI_API_KEY`
@@ -185,3 +186,57 @@ Consistency = weighted mean of available signals (LC streak/30 w.4,
 activeDays/100 w.3, GitHub recent90d/5 w.3). Certificates/LinkedIn/
 growth unavailable until those pipelines/history exist.
 Tests: `node --test apps/api/test/crypto.test.mjs apps/api/test/scoring.test.mjs`.
+
+## Phase 2 connect-flow upgrade: one-click GitHub/LinkedIn (implemented, needs api deploy)
+
+Connections link to the student's DEVSCOPE user id — the email on
+GitHub/LinkedIn/LeetCode/HackerRank may differ from the DEVSCOPE email;
+that is fine and never checked. If a connected display name clearly
+differs from the DEVSCOPE name, the UI shows a soft, non-blocking
+"confirm this is you" warning.
+
+- **GitHub (one click):** `GET /connections/github/start` (Bearer,
+  student) returns the authorize URL (scope `read:user user:email`);
+  signed state carries the student id. Callback
+  `GET /connections/github/callback` exchanges the code, reads `/user`,
+  upserts `connected_accounts` as `verified`, stores a snapshot via the
+  existing sync logic, redirects `WEB_BASE_URL/connections?connected=github`.
+  Access token is used once and NOT stored. Separate from login OAuth
+  (`/auth/github/*`), which is unchanged. Action for Virat: in the
+  existing GitHub OAuth App settings, ADD a second Authorization
+  callback URL (GitHub allows up to 10):
+  `https://devscope-api.aryanvirat111.workers.dev/connections/github/callback`
+  Keep the existing `/auth/github/callback` one for login.
+- **LinkedIn (one click):** same pattern with Sign In with LinkedIn
+  (OpenID Connect): authorize `linkedin.com/oauth/v2/authorization`
+  (scope `openid profile email`), token `linkedin.com/oauth/v2/accessToken`,
+  userinfo `api.linkedin.com/v2/userinfo`. Identity only
+  (name/email/picture/locale; headline is NOT in userinfo and is labelled
+  unavailable). Snapshot stored as evidence `profile_snapshot` source
+  `linkedin`; LinkedIn score component stays **unavailable (not zero)**
+  until profile-PDF parsing (Phase 2b). Unconfigured -> honest
+  `501 oauth_not_configured` with setup note in the UI.
+  Profile PDF: UI accepts the PDF and `POST /connections/linkedin/pdf-metadata`
+  records filename/size only — the file itself is NOT uploaded until R2
+  is enabled (Phase 2b parses it).
+- **LeetCode/HackerRank (no OAuth exists):** paste profile URL or
+  username (parsed client + server); Connect saves, copies the bio code,
+  opens profile settings in a new tab
+  (leetcode.com/profile/, hackerrank.com/settings/profile), then the page
+  auto-polls verify every 5s for ~2 min + on window focus, and auto-syncs
+  on success.
+
+### What Virat must do to enable LinkedIn connect
+
+1. developer.linkedin.com -> Create app (name DEVSCOPE; a LinkedIn Page
+   may be required — create a free Page for DEVSCOPE if asked).
+2. Products tab -> add **Sign In with LinkedIn using OpenID Connect**.
+3. Auth tab -> Authorized redirect URL:
+   `https://devscope-api.aryanvirat111.workers.dev/connections/linkedin/callback`
+4. Copy Client ID + Client Secret (never paste in chat/git), then:
+   ```bash
+   cd apps/api
+   wrangler secret put LINKEDIN_CLIENT_ID
+   wrangler secret put LINKEDIN_CLIENT_SECRET
+   wrangler deploy
+   ```

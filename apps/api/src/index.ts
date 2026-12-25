@@ -1,6 +1,6 @@
 import type { Role } from "@devscope/shared";
 import { hashPassword, verifyPassword, randomToken, sha256Hex, signState, verifyState } from "./crypto";
-import { SYNC_SOURCES, SourceError, fetchSource, computeScore, type SourceSnapshot, type SyncSource } from "./sources";
+import { SYNC_SOURCES, SourceError, fetchSource, fetchGitHub, computeScore, parseProfileUsername, namesClearlyDiffer, type SourceSnapshot, type SyncSource } from "./sources";
 
 export interface Env {
   DB: D1Database;
@@ -12,6 +12,8 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  LINKEDIN_CLIENT_ID?: string;
+  LINKEDIN_CLIENT_SECRET?: string;
   SESSION_SECRET?: string; // signs OAuth state; falls back to client secret
   OAUTH_REDIRECT_BASE?: string; // e.g. https://devscope-api.aryanvirat111.workers.dev
   WEB_BASE_URL?: string; // e.g. http://localhost:3000 or https://<app>.pages.dev
@@ -352,10 +354,40 @@ async function listConnections(env: Env, user: UserRow): Promise<Response> {
             ss.cursor AS bio_code, ss.last_success_at, ss.last_error
      FROM connected_accounts ca
      LEFT JOIN sync_state ss ON ss.student_id = ca.student_id AND ss.source = ca.source
-     WHERE ca.student_id = ?1 ORDER BY ca.source`).bind(user.id).all();
+     WHERE ca.student_id = ?1 ORDER BY ca.source`).bind(user.id).all<Record<string, unknown>>();
+  // Attach connected display name (from latest snapshot) + soft name-mismatch
+  // flag. Connections link to the DEVSCOPE user id — emails on other
+  // platforms may differ freely and are never compared.
+  const connections = [];
+  for (const row of rows.results) {
+    const snapRow = await env.DB.prepare(
+      `SELECT payload_json FROM evidence WHERE student_id = ?1 AND source = ?2 AND kind = 'profile_snapshot'
+       ORDER BY captured_at DESC LIMIT 1`).bind(user.id, row.source).first<{ payload_json: string }>();
+    let displayName: string | null = null;
+    if (snapRow) {
+      try {
+        const snap = JSON.parse(snapRow.payload_json) as SourceSnapshot;
+        const n = snap.stats?.name;
+        displayName = typeof n === "string" && n ? n : null;
+      } catch { /* ignore corrupt */ }
+    }
+    let pdfMetadata: unknown = null;
+    if (row.source === "linkedin") {
+      const pdfRow = await env.DB.prepare(
+        `SELECT payload_json, captured_at FROM evidence WHERE student_id = ?1 AND source = 'linkedin'
+         AND kind = 'linkedin_profile_pdf_metadata' ORDER BY captured_at DESC LIMIT 1`)
+        .bind(user.id).first<{ payload_json: string; captured_at: string }>();
+      if (pdfRow) { try { pdfMetadata = { ...JSON.parse(pdfRow.payload_json), recordedAt: pdfRow.captured_at }; } catch { /* ignore */ } }
+    }
+    connections.push({
+      ...row, display_name: displayName,
+      name_mismatch: namesClearlyDiffer(user.display_name, displayName),
+      pdf_metadata: pdfMetadata,
+    });
+  }
   // secret_ref is never selected or returned. bio_code is the student's own
   // ownership code (stored in sync_state.cursor) — safe to show its owner.
-  return json({ connections: rows.results });
+  return json({ connections });
 }
 
 const newBioCode = () => `devscope-${randomToken(4).replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase()}`;
@@ -366,7 +398,9 @@ async function saveConnection(req: Request, env: Env, user: UserRow): Promise<Re
   const source = b.source;
   // For certificates this field holds the file name only (metadata record;
   // the file itself is not uploaded until R2 is enabled in Phase 2).
-  const username = str(b.username) || str(b.externalUsername) || str(b.filename);
+  const rawUsername = str(b.username) || str(b.externalUsername) || str(b.filename);
+  // Students may paste a full profile URL — extract the username.
+  const username = source === "certificates" ? rawUsername : parseProfileUsername(source, rawUsername);
   if (!username || username.length > 200)
     return err("username_required", 400, { message: source === "certificates" ? "Choose a certificate file first." : "Enter your username for this source." });
   if (source !== "certificates" && !/^[A-Za-z0-9._\-]{1,100}$/.test(username))
@@ -443,25 +477,33 @@ async function latestSnapshots(env: Env, studentId: string): Promise<Partial<Rec
 
 async function analyzerSummary(env: Env, studentId: string) {
   const snaps = await latestSnapshots(env, studentId);
+  const liRow = await env.DB.prepare(
+    `SELECT payload_json FROM evidence WHERE student_id = ?1 AND source = 'linkedin' AND kind = 'profile_snapshot'
+     ORDER BY captured_at DESC LIMIT 1`).bind(studentId).first<{ payload_json: string }>();
+  let linkedinSnap: SourceSnapshot | null = null;
+  if (liRow) { try { linkedinSnap = JSON.parse(liRow.payload_json) as SourceSnapshot; } catch { /* ignore corrupt */ } }
   const connections = await env.DB.prepare(
     `SELECT ca.source, ca.external_username, ca.verification_status, ss.last_success_at, ss.last_error
      FROM connected_accounts ca
      LEFT JOIN sync_state ss ON ss.student_id = ca.student_id AND ss.source = ca.source
      WHERE ca.student_id = ?1 ORDER BY ca.source`).bind(studentId).all();
   return {
-    sources: SYNC_SOURCES.map((source) => ({
-      source,
-      status: snaps[source] ? "synced" : "unavailable",
-      snapshot: snaps[source] ?? null,
-    })),
+    sources: [
+      ...SYNC_SOURCES.map((source) => ({
+        source,
+        status: snaps[source] ? "synced" : "unavailable",
+        snapshot: snaps[source] ?? null,
+      })),
+      { source: "linkedin", status: linkedinSnap ? "synced" : "unavailable", snapshot: linkedinSnap },
+    ],
     connections: connections.results,
-    score: computeScore(snaps),
+    score: computeScore(snaps, linkedinSnap),
   };
 }
 
 async function syncConnection(env: Env, user: UserRow, source: string): Promise<Response> {
   if (!(SYNC_SOURCES as string[]).includes(source))
-    return err("sync_not_supported", 400, { message: "Sync is available for GitHub, LeetCode and HackerRank. LinkedIn/certificates arrive later." });
+    return err("sync_not_supported", 400, { message: "Sync is available for GitHub, LeetCode and HackerRank. LinkedIn connects with one click; certificates arrive later." });
   const conn = await getConnection(env, user.id, source);
   if (!conn?.external_username)
     return err("not_connected", 404, { message: `Save your ${source} username first, then sync.` });
@@ -500,6 +542,8 @@ async function verifyConnection(env: Env, user: UserRow, source: string): Promis
   const conn = await getConnection(env, user.id, source);
   if (!conn?.external_username)
     return err("not_connected", 404, { message: `Save your ${source} username first.` });
+  if (conn.verification_status === "verified")
+    return json({ verified: true, status: "verified", message: "Already verified." });
   if (!conn.bio_code)
     return err("no_bio_code", 409, { message: "No ownership code yet — re-save your username to generate one." });
   let snap: SourceSnapshot;
@@ -519,6 +563,185 @@ async function verifyConnection(env: Env, user: UserRow, source: string): Promis
   return json(found
     ? { verified: true, status: "verified", message: "Ownership verified — code found in your public bio. You can remove the code from your bio now." }
     : { verified: false, status: "failed", message: `Code ${conn.bio_code} was not found in your public ${source} bio/about. Add it exactly, save, wait a moment, then verify again.` });
+}
+
+
+// ---------- one-click connect: GitHub + LinkedIn OAuth ----------
+// Separate from login OAuth (/auth/*): here a LOGGED-IN student connects a
+// platform account to their DEVSCOPE user id. The platform email may differ
+// from the DEVSCOPE email — that is fine and never checked. Access tokens
+// are used once in the callback and NOT stored.
+type ConnectProvider = "github" | "linkedin";
+interface ConnectState { purpose: string; userId: string; exp: number; nonce: string }
+
+function connectConfig(env: Env, provider: ConnectProvider) {
+  const id = provider === "github" ? env.GITHUB_CLIENT_ID : env.LINKEDIN_CLIENT_ID;
+  const secret = provider === "github" ? env.GITHUB_CLIENT_SECRET : env.LINKEDIN_CLIENT_SECRET;
+  return id && secret ? { id, secret } : null;
+}
+const connectNotConfigured = (provider: ConnectProvider) => err("oauth_not_configured", 501, {
+  message: provider === "linkedin"
+    ? "LinkedIn connect is not set up yet. The admin must create a LinkedIn developer app (Sign In with LinkedIn) and set LINKEDIN_CLIENT_ID / LINKEDIN_CLIENT_SECRET via wrangler secret put (see README)."
+    : "GitHub connect is not set up yet. Set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET via wrangler secret put (see README).",
+});
+const connectRedirectUri = (req: Request, env: Env, provider: ConnectProvider) =>
+  `${(env.OAUTH_REDIRECT_BASE ?? new URL(req.url).origin).replace(/\/$/, "")}/connections/${provider}/callback`;
+const backToConnections = (env: Env, params: string, fallback: unknown) =>
+  env.WEB_BASE_URL
+    ? Response.redirect(`${env.WEB_BASE_URL.replace(/\/$/, "")}/connections?${params}`, 302)
+    : json(fallback);
+
+async function connectStart(req: Request, env: Env, user: UserRow, provider: ConnectProvider): Promise<Response> {
+  const cfg = connectConfig(env, provider);
+  if (!cfg) return connectNotConfigured(provider);
+  // Bearer-authenticated start; signed state carries the student id so the
+  // (unauthenticated) callback can link the account to the right student.
+  const state = await signState(
+    { purpose: `connect-${provider}`, userId: user.id, exp: Date.now() + 10 * 60 * 1000, nonce: randomToken(16) } satisfies ConnectState,
+    env.SESSION_SECRET ?? cfg.secret,
+  );
+  const redirectUri = connectRedirectUri(req, env, provider);
+  const url = provider === "github"
+    ? `https://github.com/login/oauth/authorize?${new URLSearchParams({
+        client_id: cfg.id, redirect_uri: redirectUri, scope: "read:user user:email", state })}`
+    : `https://www.linkedin.com/oauth/v2/authorization?${new URLSearchParams({
+        response_type: "code", client_id: cfg.id, redirect_uri: redirectUri,
+        scope: "openid profile email", state })}`;
+  return json({ url });
+}
+
+async function storeSnapshot(env: Env, studentId: string, source: string, snap: SourceSnapshot): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO evidence (id, student_id, source, kind, payload_json, provenance, captured_at)
+       VALUES (?1,?2,?3,'profile_snapshot',?4,?5,?6)`)
+      .bind(crypto.randomUUID(), studentId, source, JSON.stringify(snap), snap.provenance, snap.fetchedAt),
+    env.DB.prepare(
+      `INSERT INTO sync_state (student_id, source, last_success_at, last_error, source_version)
+       VALUES (?1,?2,?3,NULL,'public-v1')
+       ON CONFLICT(student_id, source) DO UPDATE SET
+         last_success_at = excluded.last_success_at, last_error = NULL,
+         source_version = 'public-v1', updated_at = datetime('now')`)
+      .bind(studentId, source, snap.fetchedAt),
+  ]);
+}
+
+async function upsertVerifiedConnection(env: Env, studentId: string, source: Source, username: string): Promise<void> {
+  const existing = await env.DB.prepare(
+    "SELECT external_username FROM connected_accounts WHERE student_id = ?1 AND source = ?2")
+    .bind(studentId, source).first<{ external_username: string | null }>();
+  if (existing && existing.external_username !== username) {
+    // Different account connected: old evidence must not carry over.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM evidence WHERE student_id = ?1 AND source = ?2").bind(studentId, source),
+      env.DB.prepare("DELETE FROM sync_state WHERE student_id = ?1 AND source = ?2").bind(studentId, source),
+    ]);
+  }
+  await env.DB.prepare(
+    `INSERT INTO connected_accounts (id, student_id, source, external_username, verification_status, connected_at)
+     VALUES (?1,?2,?3,?4,'verified',datetime('now'))
+     ON CONFLICT(student_id, source) DO UPDATE SET
+       external_username = excluded.external_username,
+       verification_status = 'verified',
+       connected_at = datetime('now'),
+       updated_at = datetime('now')`)
+    .bind(crypto.randomUUID(), studentId, source, username).run();
+}
+
+async function connectCallback(req: Request, env: Env, provider: ConnectProvider): Promise<Response> {
+  const cfg = connectConfig(env, provider);
+  if (!cfg) return connectNotConfigured(provider);
+  const url = new URL(req.url);
+  const code = url.searchParams.get("code");
+  const state = await verifyState<ConnectState>(url.searchParams.get("state") ?? "", env.SESSION_SECRET ?? cfg.secret);
+  if (!code || !state || state.purpose !== `connect-${provider}` || state.exp < Date.now())
+    return backToConnections(env, `connect_error=${provider}_state`, { error: { code: "oauth_state_invalid" } });
+  const student = await env.DB.prepare("SELECT * FROM users WHERE id = ?1").bind(state.userId).first<UserRow>();
+  if (!student || student.role !== "student")
+    return backToConnections(env, `connect_error=${provider}_user`, { error: { code: "forbidden" } });
+  const redirectUri = connectRedirectUri(req, env, provider);
+
+  try {
+    if (provider === "github") {
+      const tok = await fetch("https://github.com/login/oauth/access_token", {
+        method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ code, client_id: cfg.id, client_secret: cfg.secret, redirect_uri: redirectUri }),
+      });
+      const { access_token } = tok.ok ? await tok.json() as { access_token?: string } : {};
+      if (!access_token) throw new Error("token exchange failed");
+      const info = await fetch("https://api.github.com/user", {
+        headers: { authorization: `Bearer ${access_token}`, accept: "application/vnd.github+json", "user-agent": "devscope-api" },
+      });
+      if (!info.ok) throw new Error("profile fetch failed");
+      const profile = await info.json() as { login: string; name?: string };
+      await upsertVerifiedConnection(env, student.id, "github", profile.login);
+      // Snapshot via existing sync logic (token used once, never stored).
+      let syncNote = "";
+      try {
+        const snap = await fetchGitHub(profile.login, access_token);
+        await storeSnapshot(env, student.id, "github", snap);
+      } catch { syncNote = "&sync=failed"; }
+      return backToConnections(env, `connected=github${syncNote}`, { ok: true, connected: "github", username: profile.login });
+    }
+
+    // LinkedIn — Sign In with LinkedIn (OpenID Connect). Identity only:
+    // name/email/picture/locale. Headline is NOT in userinfo -> unavailable.
+    const tok = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code", code, client_id: cfg.id,
+        client_secret: cfg.secret, redirect_uri: redirectUri }),
+    });
+    const { access_token } = tok.ok ? await tok.json() as { access_token?: string } : {};
+    if (!access_token) throw new Error("token exchange failed");
+    const info = await fetch("https://api.linkedin.com/v2/userinfo", {
+      headers: { authorization: `Bearer ${access_token}` },
+    });
+    if (!info.ok) throw new Error("userinfo fetch failed");
+    const p = await info.json() as {
+      sub: string; name?: string; email?: string; email_verified?: boolean;
+      picture?: string; locale?: { language?: string; country?: string } | string;
+    };
+    const username = p.email ?? p.name ?? p.sub;
+    await upsertVerifiedConnection(env, student.id, "linkedin", username);
+    const snap: SourceSnapshot = {
+      source: "linkedin", username, fetchedAt: new Date().toISOString(),
+      provenance: "https://www.linkedin.com/ (Sign In with LinkedIn userinfo)",
+      bio: null,
+      stats: {
+        name: p.name ?? null, email: p.email ?? null,
+        emailVerified: p.email_verified ?? null, picture: p.picture ?? null,
+        locale: typeof p.locale === "string" ? p.locale
+          : [p.locale?.language, p.locale?.country].filter(Boolean).join("-") || null,
+        headline: null, headlineStatus: "unavailable — upload your profile PDF (Phase 2b)",
+      },
+    };
+    await storeSnapshot(env, student.id, "linkedin", snap);
+    return backToConnections(env, "connected=linkedin", { ok: true, connected: "linkedin", username });
+  } catch (e) {
+    console.error("connect callback failed", provider, e);
+    return backToConnections(env, `connect_error=${provider}`, { error: { code: "connect_failed" } });
+  }
+}
+
+/** LinkedIn profile PDF: metadata only until R2 is enabled (Phase 2b parses
+ *  it). The file itself is NOT uploaded or stored yet — said plainly. */
+async function linkedinPdfMetadata(req: Request, env: Env, user: UserRow): Promise<Response> {
+  const b = await readJson(req);
+  const filename = str(b?.filename);
+  const size = typeof b?.size === "number" ? b.size : 0;
+  const contentType = str(b?.contentType);
+  if (!filename.toLowerCase().endsWith(".pdf") || (contentType && contentType !== "application/pdf"))
+    return err("invalid_file", 400, { message: "Choose your LinkedIn profile PDF (Profile → More → Save to PDF)." });
+  if (!size || size > 10 * 1024 * 1024)
+    return err("invalid_file", 400, { message: "PDF must be under 10 MB." });
+  const payload = { filename, size, contentType: contentType || "application/pdf", stored: false,
+    note: "Metadata only — private file storage (R2) is not enabled yet, so the PDF itself is not uploaded. Keep the file ready; parsing lands in Phase 2b." };
+  await env.DB.prepare(
+    `INSERT INTO evidence (id, student_id, source, kind, payload_json, provenance, captured_at)
+     VALUES (?1,?2,'linkedin','linkedin_profile_pdf_metadata',?3,'student upload (metadata only; R2 pending)',datetime('now'))`)
+    .bind(crypto.randomUUID(), user.id, JSON.stringify(payload)).run();
+  return json({ ok: true, pdf: payload }, 201);
 }
 
 // ---------- teacher students (own classes only, fail closed) ----------
@@ -635,6 +858,18 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (r === "DELETE /connections") {
     const user = await getSessionUser(req, env);
     return requireRole(user, "student") ?? deleteConnection(req, env, user!);
+  }
+  if (r === "GET /connections/github/start" || r === "GET /connections/linkedin/start") {
+    const user = await getSessionUser(req, env);
+    const denied = requireRole(user, "student");
+    if (denied) return denied;
+    return connectStart(req, env, user!, url.pathname.includes("github") ? "github" : "linkedin");
+  }
+  if (r === "GET /connections/github/callback") return connectCallback(req, env, "github");
+  if (r === "GET /connections/linkedin/callback") return connectCallback(req, env, "linkedin");
+  if (r === "POST /connections/linkedin/pdf-metadata") {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "student") ?? linkedinPdfMetadata(req, env, user!);
   }
   const syncMatch = url.pathname.match(/^\/connections\/([^/]+)\/sync$/);
   if (req.method === "POST" && syncMatch) {

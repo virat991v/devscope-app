@@ -65,6 +65,9 @@ export interface ApiConnection {
   bio_code?: string | null;
   last_success_at?: string | null;
   last_error?: string | null;
+  display_name?: string | null;
+  name_mismatch?: boolean;
+  pdf_metadata?: { filename: string; size: number; recordedAt?: string; note?: string } | null;
 }
 export interface SourceSnapshot {
   source: SourceId; username: string; fetchedAt: string;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeScore } from "../src/sources.ts";
+import { computeScore, parseProfileUsername, namesClearlyDiffer } from "../src/sources.ts";
 
 const snap = (source, stats) => ({ source, username: "x", fetchedAt: "2026-12-25T00:00:00Z", provenance: "https://example.com", bio: null, stats });
 
@@ -43,4 +43,22 @@ test("both DSA sources average; certificates/linkedin/growth unavailable", () =>
   assert.ok(dsa.fraction > 0 && dsa.fraction < 1);
   for (const c of ["certificates", "linkedin", "growth"])
     assert.equal(r.components.find((x) => x.component === c).points, null);
+});
+
+test("profile URL or username parsing (all platforms)", () => {
+  assert.equal(parseProfileUsername("leetcode", "https://leetcode.com/u/virat_99/"), "virat_99");
+  assert.equal(parseProfileUsername("leetcode", "leetcode.com/virat_99"), "virat_99");
+  assert.equal(parseProfileUsername("hackerrank", "https://www.hackerrank.com/profile/aryanvirat"), "aryanvirat");
+  assert.equal(parseProfileUsername("github", "https://github.com/virat991v?tab=repositories"), "virat991v");
+  assert.equal(parseProfileUsername("linkedin", "https://www.linkedin.com/in/aryan-virat-123/"), "aryan-virat-123");
+  assert.equal(parseProfileUsername("leetcode", "@virat_99"), "virat_99");
+  assert.equal(parseProfileUsername("leetcode", "  virat_99  "), "virat_99");
+});
+
+test("name mismatch is a soft warning only when names clearly differ", () => {
+  assert.equal(namesClearlyDiffer("Aryan Virat", "Aryan Virat"), false);
+  assert.equal(namesClearlyDiffer("Aryan Virat", "Virat A."), false);
+  assert.equal(namesClearlyDiffer("Aryan Virat", "Rahul Sharma"), true);
+  assert.equal(namesClearlyDiffer("Aryan Virat", null), false);
+  assert.equal(namesClearlyDiffer(null, "Rahul Sharma"), false);
 });

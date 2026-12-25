@@ -107,6 +107,16 @@ export function SourceStats({ snapshot }: { snapshot: SourceSnapshot }) {
           )}
         </>
       )}
+      {snapshot.source === "linkedin" && (
+        <div className="text-sm space-y-2">
+          <p><span className="text-muted">Identity verified:</span> {s.name ?? snapshot.username}
+            {s.email && <span className="text-muted"> · {s.email}</span>}</p>
+          <p className="text-muted">
+            Headline: unavailable from Sign In with LinkedIn — upload the profile PDF
+            (Phase 2b) for richer data. LinkedIn score stays unavailable, not zero, until then.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

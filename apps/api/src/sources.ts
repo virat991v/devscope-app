@@ -16,7 +16,7 @@ export type SyncSource = "github" | "leetcode" | "hackerrank";
 export const SYNC_SOURCES: SyncSource[] = ["github", "leetcode", "hackerrank"];
 
 export interface SourceSnapshot {
-  source: SyncSource;
+  source: SyncSource | "linkedin";
   username: string;
   fetchedAt: string;
   provenance: string; // public URL the data came from
@@ -32,6 +32,37 @@ export class SourceError extends Error {
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36";
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/** Accept a plain username OR a pasted profile URL and return the username.
+ *  e.g. https://leetcode.com/u/virat/ -> virat,
+ *  https://www.hackerrank.com/profile/virat -> virat,
+ *  https://github.com/virat991v -> virat991v,
+ *  https://www.linkedin.com/in/aryan-virat -> aryan-virat. */
+export function parseProfileUsername(source: string, input: string): string {
+  let v = (input ?? "").trim();
+  if (!v) return "";
+  v = v.replace(/^@/, "");
+  if (/^(https?:\/\/)?(www\.)?(leetcode\.com|hackerrank\.com|github\.com|linkedin\.com)\//i.test(v) || v.includes("://")) {
+    try {
+      const url = new URL(/^https?:\/\//i.test(v) ? v : `https://${v}`);
+      const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+      if (!parts.length) return "";
+      // /u/<name>, /profile/<name>, /in/<name> -> second segment; else first.
+      v = ["u", "profile", "in"].includes(parts[0].toLowerCase()) && parts[1] ? parts[1] : parts[0];
+    } catch { /* fall through with raw value; validation will reject it */ }
+  }
+  return v.replace(/^@/, "").split(/[?#]/)[0].replace(/\/$/, "");
+}
+
+/** Soft warning only: true when two display names share no meaningful word.
+ *  Different emails/usernames across platforms are fine and never checked. */
+export function namesClearlyDiffer(a?: string | null, b?: string | null): boolean {
+  const tokens = (x?: string | null) => new Set(
+    (x ?? "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((t) => t.length >= 3));
+  const ta = tokens(a), tb = tokens(b);
+  if (!ta.size || !tb.size) return false;
+  return ![...ta].some((t) => tb.has(t));
+}
 
 // ---------------- LeetCode (public GraphQL) ----------------
 export async function fetchLeetCode(username: string): Promise<SourceSnapshot> {
@@ -197,7 +228,7 @@ export interface ScoreResult {
  *         GitHub recent min(recent90d/5,1) w0.3.
  *  - certificates/linkedin/growth: unavailable until those pipelines land
  *    (growth needs snapshot history) — excluded, never zero. */
-export function computeScore(snaps: Partial<Record<SyncSource, SourceSnapshot>>): ScoreResult {
+export function computeScore(snaps: Partial<Record<SyncSource, SourceSnapshot>>, linkedin?: SourceSnapshot | null): ScoreResult {
   const gh = snaps.github?.stats, lc = snaps.leetcode?.stats, hr = snaps.hackerrank?.stats;
   const fractions: Record<string, { fraction: number | null; detail: string }> = {};
 
@@ -229,7 +260,9 @@ export function computeScore(snaps: Partial<Record<SyncSource, SourceSnapshot>>)
   } : { fraction: null, detail: "No activity signals synced yet" };
 
   fractions.certificates = { fraction: null, detail: "Certificate upload/analysis not live yet (R2 pending)" };
-  fractions.linkedin = { fraction: null, detail: "LinkedIn sign-in + PDF not live yet" };
+  fractions.linkedin = { fraction: null, detail: linkedin
+    ? "LinkedIn identity verified — score needs your profile PDF (Phase 2b), so this stays unavailable, not zero"
+    : "LinkedIn not connected yet" };
   fractions.growth = { fraction: null, detail: "Needs sync history over time" };
 
   const weights: [string, string, number][] = [
