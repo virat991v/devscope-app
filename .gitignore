@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.local
+.env.*.local
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.db
+*.sqlite*
+.DS_Store
+*.tsbuildinfo

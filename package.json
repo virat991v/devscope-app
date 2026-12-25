@@ -1,0 +1,1 @@
+{"engines":{"node":">=20"},"name":"devscope","private":true,"scripts":{"build:web":"npm run build -w @devscope/web","dev:web":"npm run dev -w @devscope/web","typecheck":"npm run typecheck -w @devscope/shared && npm run typecheck -w @devscope/api && npm run typecheck -w @devscope/web"},"version":"0.1.0","workspaces":["apps/*","packages/*"]}

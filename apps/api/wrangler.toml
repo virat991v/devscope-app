@@ -1,0 +1,28 @@
+# DEVSCOPE API — Cloudflare Worker (Phase 1 skeleton, NOT deployed)
+# Setup later (see root README): create D1/R2/Queue, then replace
+# placeholder IDs below. Secrets go via `wrangler secret put`, never here.
+name = "devscope-api"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "devscope"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "devscope-files"
+
+[[queues.producers]]
+binding = "JOBS"
+queue = "devscope-jobs"
+
+[[queues.consumers]]
+queue = "devscope-jobs"
+
+[vars]
+ENVIRONMENT = "development"
+# Non-secret config only. Secret NAMES (set via wrangler secret put):
+# GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_SECRET, SESSION_SECRET,
+# TURNSTILE_SECRET_KEY, ANALYZER_SHARED_SECRET
