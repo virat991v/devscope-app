@@ -33,10 +33,33 @@ function ConnectionsInner() {
       form.reset();
       setNotice(source === "certificates"
         ? "Certificate details saved. The file itself uploads once private storage (R2) is enabled in Phase 2 — keep the original file ready."
-        : `${sourceMeta(source).label} saved as pending verification. Ownership is verified with a code in your public profile (Phase 2) — we never ask for your password.`);
+        : `${sourceMeta(source).label} saved. Add the ownership code below to your public bio, verify, then Sync now — we never ask for your password.`);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save this connection.");
+    } finally { setBusySource(null); }
+  }
+
+  async function sync(source: SourceId) {
+    setBusySource(source); setError(null); setNotice(null);
+    try {
+      const res = await api<{ lastSyncedAt: string }>(`/connections/${source}/sync`, { method: "POST", body: "{}" });
+      setNotice(`${sourceMeta(source).label} synced at ${new Date(res.lastSyncedAt).toLocaleString()}. Open the Analyzer to see real stats.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Sync failed. Previous data is kept.");
+      await load().catch(() => {});
+    } finally { setBusySource(null); }
+  }
+
+  async function verify(source: SourceId) {
+    setBusySource(source); setError(null); setNotice(null);
+    try {
+      const res = await api<{ verified: boolean; message: string }>(`/connections/${source}/verify`, { method: "POST", body: "{}" });
+      if (res.verified) setNotice(res.message); else setError(res.message);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Verification failed.");
     } finally { setBusySource(null); }
   }
 
@@ -74,12 +97,23 @@ function ConnectionsInner() {
               </div>
               <p className="text-muted text-sm mt-2">{s.blurb}</p>
               {conn && (
-                <p className="text-sm mt-3">
-                  Saved: <span className="font-mono">{conn.external_username}</span>
-                  {conn.verification_status === "pending" && (
-                    <span className="text-muted"> — pending verification (Phase 2 ownership check).</span>
+                <div className="text-sm mt-3 space-y-2">
+                  <p>Saved: <span className="font-mono">{conn.external_username}</span></p>
+                  {conn.last_success_at && <p className="text-muted">Last synced: {new Date(conn.last_success_at).toLocaleString()}</p>}
+                  {conn.last_error && <p className="text-error">Last sync error: {conn.last_error} (previous data kept)</p>}
+                  {conn.bio_code && conn.verification_status !== "verified" && (
+                    <div className="bg-ink border border-white/10 rounded-control p-4">
+                      <p className="text-muted">Ownership check: add this code to your public {s.label} bio/about, save there, then click Verify:</p>
+                      <p className="flex items-center gap-3 mt-2 flex-wrap">
+                        <code className="font-mono text-base">{conn.bio_code}</code>
+                        <button type="button" className={ghostBtnCls}
+                          onClick={() => navigator.clipboard?.writeText(conn.bio_code!).then(() => setNotice("Code copied."))}>
+                          Copy code
+                        </button>
+                      </p>
+                    </div>
                   )}
-                </p>
+                </div>
               )}
 
               {s.id === "github" && (
@@ -87,7 +121,7 @@ function ConnectionsInner() {
                   <a href={authUrl("github", "student")} className="underline underline-offset-4">
                     Sign in with GitHub (official OAuth) →
                   </a>
-                  <span className="text-muted"> Or save your username below; repo analysis connects in Phase 2.</span>
+                  <span className="text-muted"> Or save your username below and Sync now for public repo analysis.</span>
                 </p>
               )}
               {s.id === "linkedin" && (
@@ -115,6 +149,16 @@ function ConnectionsInner() {
                   Honest note: private file storage (R2) is not enabled yet, so only the
                   certificate name is saved now. The file upload itself lands in Phase 2.
                 </p>
+              )}
+              {conn && ["github", "leetcode", "hackerrank"].includes(s.id) && (
+                <div className="flex gap-3 mt-4 flex-wrap">
+                  <button onClick={() => sync(s.id)} disabled={busy} className={btnCls}>
+                    {busy ? "Working…" : "Sync now"}
+                  </button>
+                  {conn.verification_status !== "verified" && (
+                    <button onClick={() => verify(s.id)} disabled={busy} className={ghostBtnCls}>Verify ownership</button>
+                  )}
+                </div>
               )}
               {conn && (
                 <button onClick={() => disconnect(s.id)} disabled={busy} className={`${ghostBtnCls} mt-4`}>

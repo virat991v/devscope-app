@@ -4,21 +4,24 @@ import Link from "next/link";
 import AppShell, { useAppUser } from "@/components/AppShell";
 import { PageHeader, Card, StatusPill } from "@/components/AppUI";
 import { CreateClassPanel, JoinClassPanel, ClassList } from "@/components/ClassPanels";
-import { api, type ApiClass, type ApiConnection } from "@/lib/api";
+import { api, type AnalyzerData, type ApiClass, type ApiConnection } from "@/lib/api";
 import { SOURCES } from "@/lib/sources";
 
 function StudentOverview() {
   const user = useAppUser()!;
   const [classes, setClasses] = useState<ApiClass[]>([]);
   const [connections, setConnections] = useState<ApiConnection[]>([]);
+  const [analyzer, setAnalyzer] = useState<AnalyzerData | null>(null);
 
   const load = useCallback(async () => {
-    const [c, conn] = await Promise.all([
+    const [c, conn, an] = await Promise.all([
       api<{ classes: ApiClass[] }>("/classes"),
       api<{ connections: ApiConnection[] }>("/connections").catch(() => ({ connections: [] })),
+      api<AnalyzerData>("/analyzer/me").catch(() => null),
     ]);
     setClasses(c.classes);
     setConnections(conn.connections);
+    setAnalyzer(an);
   }, []);
   useEffect(() => { load().catch(() => {}); }, [load]);
 
@@ -32,12 +35,25 @@ function StudentOverview() {
 
       <section className="bg-electric rounded-card p-8">
         <p className="eyebrow text-white/70">{"// DEVSCOPE score"}</p>
-        <h2 className="text-3xl font-bold mt-3">No score yet — connect your sources</h2>
-        <p className="text-white/80 mt-2 max-w-2xl">
-          Your score is built only from real evidence (GitHub, LeetCode/HackerRank,
-          LinkedIn, certificates). Missing sources are labelled unavailable and
-          excluded — never scored as zero. Connect sources to get your first score.
-        </p>
+        {analyzer?.score.total != null ? (
+          <>
+            <h2 className="text-5xl font-bold mt-3 font-mono">{analyzer.score.total}<span className="text-2xl text-white/70"> / 1000</span></h2>
+            <p className="text-white/80 mt-2 max-w-2xl">
+              Partial score from {analyzer.score.availableWeight}/1000 available weight
+              ({analyzer.score.components.filter((c) => c.status === "scored").map((c) => `${c.label} ${c.points}/${c.weight}`).join(" · ")}).
+              Unavailable sources are excluded — never scored as zero.
+            </p>
+          </>
+        ) : (
+          <>
+            <h2 className="text-3xl font-bold mt-3">No score yet — connect + sync your sources</h2>
+            <p className="text-white/80 mt-2 max-w-2xl">
+              Your score is built only from real evidence (GitHub, LeetCode/HackerRank,
+              LinkedIn, certificates). Missing sources are labelled unavailable and
+              excluded — never scored as zero. Connect sources and click Sync now.
+            </p>
+          </>
+        )}
         <div className="flex gap-3 mt-6 flex-wrap">
           <Link href="/connections" className="bg-white text-electric rounded-full px-6 py-3 min-h-[40px] inline-flex items-center">Connect sources →</Link>
           <Link href="/analyzer" className="border border-white/40 rounded-full px-6 py-3 min-h-[40px] inline-flex items-center">Open Analyzer</Link>
@@ -69,7 +85,7 @@ function StudentOverview() {
               { done: bySource.has("leetcode") || bySource.has("hackerrank"), label: "Add LeetCode or HackerRank username", href: "/connections" },
               { done: bySource.has("certificates"), label: "Add your certificates", href: "/connections" },
               { done: classes.length > 0, label: "Join your teacher's class", href: "/classes" },
-              { done: false, label: "Run the Analyzer (Phase 3)", href: "/analyzer" },
+              { done: analyzer?.score.total != null, label: "Sync sources + view Analyzer score", href: "/analyzer" },
             ].map((step) => (
               <li key={step.label} className="flex items-center gap-3">
                 <span aria-hidden className={step.done ? "text-success" : "text-muted"}>{step.done ? "✓" : "○"}</span>

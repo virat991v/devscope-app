@@ -147,3 +147,41 @@ API additions: `GET/POST/DELETE /connections` (student, own rows only;
 `secret_ref` never returned), `GET /teacher/students` (own classes
 only, fail-closed), `GET /teacher/students/:id` now also returns
 shared classes + connection status. CORS allows DELETE.
+
+## Phase 2 part 1: public-data sync + partial score (implemented, needs api deploy)
+
+Locked model: never student passwords/cookies. Student saves a public
+username, gets a bio code (`devscope-XXXXXX`, stored in
+`sync_state.cursor`), adds it to the public bio/about, verifies, syncs.
+
+API: `POST /connections/:source/sync` and `POST /connections/:source/verify`
+(github|leetcode|hackerrank, student-only, own data), `GET /analyzer/me`
+(per-source latest snapshot + connection status + partial score);
+`GET /teacher/students/:id` now includes the same `analyzer` summary
+(privacy guard unchanged). `GET /connections` also returns `bio_code`,
+`last_success_at`, `last_error`. Snapshots land in `evidence`
+(kind `profile_snapshot`, provenance = public profile URL); failed sync
+keeps last-good evidence and records `sync_state.last_error`.
+Disconnect deletes connection + evidence + sync state; changing username
+clears old evidence/code.
+
+Sources (verified live 2026-12-25): LeetCode public GraphQL
+(Referer header required; solved by difficulty, ranking, streak/active
+days, languages, tags, aboutMe); HackerRank public REST
+(`/rest/hackers/:u/badges`, `/scores_elo`, profile `short_bio`);
+GitHub public REST by username (repos/languages/stars/recent pushes;
+unauthenticated 60 req/hr — optional `GITHUB_TOKEN` secret raises it;
+OAuth-token sync later). LinkedIn + certificates (R2) still pending.
+
+Interim TS scoring in `apps/api/src/sources.ts` (Python Analyzer stays
+canonical in Phase 3). Rubric /1000: GitHub 300, DSA 250, consistency
+150, certificates 150, LinkedIn 100, growth 50. Missing = excluded +
+renormalised, labelled unavailable, never zero. Formulas:
+GitHub = .4·min(ownRepos/10,1)+.2·min(languages/5,1)+.15·min(stars/50,1)
++.15·min(recent90d/5,1)+.1·describedRatio. DSA: LeetCode
+.7·min((easy+2·med+4·hard)/400,1)+.3·min(total/300,1); HackerRank
+.7·min(problemSolvingSolved/200,1)+.3·min(stars/25,1); both → average.
+Consistency = weighted mean of available signals (LC streak/30 w.4,
+activeDays/100 w.3, GitHub recent90d/5 w.3). Certificates/LinkedIn/
+growth unavailable until those pipelines/history exist.
+Tests: `node --test apps/api/test/crypto.test.mjs apps/api/test/scoring.test.mjs`.

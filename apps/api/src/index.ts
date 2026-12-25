@@ -1,5 +1,6 @@
 import type { Role } from "@devscope/shared";
 import { hashPassword, verifyPassword, randomToken, sha256Hex, signState, verifyState } from "./crypto";
+import { SYNC_SOURCES, SourceError, fetchSource, computeScore, type SourceSnapshot, type SyncSource } from "./sources";
 
 export interface Env {
   DB: D1Database;
@@ -16,6 +17,7 @@ export interface Env {
   WEB_BASE_URL?: string; // e.g. http://localhost:3000 or https://<app>.pages.dev
   TURNSTILE_SECRET_KEY?: string;
   ANALYZER_SHARED_SECRET?: string;
+  GITHUB_TOKEN?: string; // optional app-owned token: raises public API rate limit
 }
 
 interface UserRow { id: string; email: string; display_name: string; role: Role; password_hash: string | null; created_at: string }
@@ -345,11 +347,18 @@ const isSource = (v: unknown): v is Source => typeof v === "string" && (SOURCES 
 
 async function listConnections(env: Env, user: UserRow): Promise<Response> {
   const rows = await env.DB.prepare(
-    `SELECT source, external_username, verification_status, connected_at, created_at, updated_at
-     FROM connected_accounts WHERE student_id = ?1 ORDER BY source`).bind(user.id).all();
-  // secret_ref is never selected or returned.
+    `SELECT ca.source, ca.external_username, ca.verification_status, ca.connected_at,
+            ca.created_at, ca.updated_at,
+            ss.cursor AS bio_code, ss.last_success_at, ss.last_error
+     FROM connected_accounts ca
+     LEFT JOIN sync_state ss ON ss.student_id = ca.student_id AND ss.source = ca.source
+     WHERE ca.student_id = ?1 ORDER BY ca.source`).bind(user.id).all();
+  // secret_ref is never selected or returned. bio_code is the student's own
+  // ownership code (stored in sync_state.cursor) — safe to show its owner.
   return json({ connections: rows.results });
 }
+
+const newBioCode = () => `devscope-${randomToken(4).replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase()}`;
 
 async function saveConnection(req: Request, env: Env, user: UserRow): Promise<Response> {
   const b = await readJson(req);
@@ -362,6 +371,16 @@ async function saveConnection(req: Request, env: Env, user: UserRow): Promise<Re
     return err("username_required", 400, { message: source === "certificates" ? "Choose a certificate file first." : "Enter your username for this source." });
   if (source !== "certificates" && !/^[A-Za-z0-9._\-]{1,100}$/.test(username))
     return err("invalid_username", 400, { message: "Username can contain letters, numbers, dots, dashes and underscores." });
+  const existingConn = await env.DB.prepare(
+    "SELECT external_username FROM connected_accounts WHERE student_id = ?1 AND source = ?2")
+    .bind(user.id, source).first<{ external_username: string | null }>();
+  if (existingConn && existingConn.external_username !== username) {
+    // Different account claimed: old evidence/code must not carry over.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM evidence WHERE student_id = ?1 AND source = ?2").bind(user.id, source),
+      env.DB.prepare("DELETE FROM sync_state WHERE student_id = ?1 AND source = ?2").bind(user.id, source),
+    ]);
+  }
   await env.DB.prepare(
     `INSERT INTO connected_accounts (id, student_id, source, external_username, verification_status, connected_at)
      VALUES (?1,?2,?3,?4,'pending',datetime('now'))
@@ -371,10 +390,21 @@ async function saveConnection(req: Request, env: Env, user: UserRow): Promise<Re
        connected_at = datetime('now'),
        updated_at = datetime('now')`)
     .bind(crypto.randomUUID(), user.id, source, username).run();
+  // Ownership bio code: (re)generate when the username is new/changed.
+  let bioCode: string | null = null;
+  if ((SYNC_SOURCES as string[]).includes(source)) {
+    const prev = await env.DB.prepare("SELECT cursor FROM sync_state WHERE student_id = ?1 AND source = ?2")
+      .bind(user.id, source).first<{ cursor: string | null }>();
+    bioCode = prev?.cursor ?? newBioCode();
+    await env.DB.prepare(
+      `INSERT INTO sync_state (student_id, source, cursor) VALUES (?1,?2,?3)
+       ON CONFLICT(student_id, source) DO UPDATE SET cursor = excluded.cursor, updated_at = datetime('now')`)
+      .bind(user.id, source, bioCode).run();
+  }
   const row = await env.DB.prepare(
     `SELECT source, external_username, verification_status, connected_at, created_at, updated_at
      FROM connected_accounts WHERE student_id = ?1 AND source = ?2`).bind(user.id, source).first();
-  return json({ connection: row, status: "pending_verification" }, 201);
+  return json({ connection: { ...(row as object), bio_code: bioCode }, status: "pending_verification" }, 201);
 }
 
 async function deleteConnection(req: Request, env: Env, user: UserRow): Promise<Response> {
@@ -382,7 +412,113 @@ async function deleteConnection(req: Request, env: Env, user: UserRow): Promise<
   if (!isSource(source)) return err("invalid_source", 400, { message: "Choose a valid source." });
   const res = await env.DB.prepare("DELETE FROM connected_accounts WHERE student_id = ?1 AND source = ?2")
     .bind(user.id, source).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM evidence WHERE student_id = ?1 AND source = ?2").bind(user.id, source),
+    env.DB.prepare("DELETE FROM sync_state WHERE student_id = ?1 AND source = ?2").bind(user.id, source),
+  ]);
   return json({ ok: true, source, deleted: (res.meta.changes ?? 0) > 0 });
+}
+
+// ---------- Phase 2: public-data sync + bio-code verify + analyzer ----------
+async function getConnection(env: Env, studentId: string, source: string) {
+  return env.DB.prepare(
+    `SELECT ca.external_username, ca.verification_status, ss.cursor AS bio_code,
+            ss.last_success_at, ss.last_error
+     FROM connected_accounts ca
+     LEFT JOIN sync_state ss ON ss.student_id = ca.student_id AND ss.source = ca.source
+     WHERE ca.student_id = ?1 AND ca.source = ?2`).bind(studentId, source)
+    .first<{ external_username: string | null; verification_status: string; bio_code: string | null; last_success_at: string | null; last_error: string | null }>();
+}
+
+async function latestSnapshots(env: Env, studentId: string): Promise<Partial<Record<SyncSource, SourceSnapshot>>> {
+  const out: Partial<Record<SyncSource, SourceSnapshot>> = {};
+  for (const source of SYNC_SOURCES) {
+    const row = await env.DB.prepare(
+      `SELECT payload_json FROM evidence WHERE student_id = ?1 AND source = ?2 AND kind = 'profile_snapshot'
+       ORDER BY captured_at DESC LIMIT 1`).bind(studentId, source).first<{ payload_json: string }>();
+    if (row) { try { out[source] = JSON.parse(row.payload_json) as SourceSnapshot; } catch { /* ignore corrupt */ } }
+  }
+  return out;
+}
+
+async function analyzerSummary(env: Env, studentId: string) {
+  const snaps = await latestSnapshots(env, studentId);
+  const connections = await env.DB.prepare(
+    `SELECT ca.source, ca.external_username, ca.verification_status, ss.last_success_at, ss.last_error
+     FROM connected_accounts ca
+     LEFT JOIN sync_state ss ON ss.student_id = ca.student_id AND ss.source = ca.source
+     WHERE ca.student_id = ?1 ORDER BY ca.source`).bind(studentId).all();
+  return {
+    sources: SYNC_SOURCES.map((source) => ({
+      source,
+      status: snaps[source] ? "synced" : "unavailable",
+      snapshot: snaps[source] ?? null,
+    })),
+    connections: connections.results,
+    score: computeScore(snaps),
+  };
+}
+
+async function syncConnection(env: Env, user: UserRow, source: string): Promise<Response> {
+  if (!(SYNC_SOURCES as string[]).includes(source))
+    return err("sync_not_supported", 400, { message: "Sync is available for GitHub, LeetCode and HackerRank. LinkedIn/certificates arrive later." });
+  const conn = await getConnection(env, user.id, source);
+  if (!conn?.external_username)
+    return err("not_connected", 404, { message: `Save your ${source} username first, then sync.` });
+  try {
+    const snap = await fetchSource(source as SyncSource, conn.external_username, env.GITHUB_TOKEN);
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO evidence (id, student_id, source, kind, payload_json, provenance, captured_at)
+         VALUES (?1,?2,?3,'profile_snapshot',?4,?5,?6)`)
+        .bind(crypto.randomUUID(), user.id, source, JSON.stringify(snap), snap.provenance, snap.fetchedAt),
+      env.DB.prepare(
+        `INSERT INTO sync_state (student_id, source, last_success_at, last_error, source_version)
+         VALUES (?1,?2,?3,NULL,'public-v1')
+         ON CONFLICT(student_id, source) DO UPDATE SET
+           last_success_at = excluded.last_success_at, last_error = NULL,
+           source_version = 'public-v1', updated_at = datetime('now')`)
+        .bind(user.id, source, snap.fetchedAt),
+    ]);
+    return json({ ok: true, source, snapshot: snap, lastSyncedAt: snap.fetchedAt });
+  } catch (e) {
+    // Last-good: previous evidence is untouched; only the error is recorded.
+    const message = e instanceof SourceError ? e.message : "Sync failed. Your previous data is kept.";
+    const code = e instanceof SourceError ? e.code : "sync_failed";
+    await env.DB.prepare(
+      `INSERT INTO sync_state (student_id, source, last_error) VALUES (?1,?2,?3)
+       ON CONFLICT(student_id, source) DO UPDATE SET last_error = excluded.last_error, updated_at = datetime('now')`)
+      .bind(user.id, source, message).run();
+    return err(code, code === "profile_not_found" ? 404 : 502,
+      { message, lastGoodAt: conn.last_success_at });
+  }
+}
+
+async function verifyConnection(env: Env, user: UserRow, source: string): Promise<Response> {
+  if (!(SYNC_SOURCES as string[]).includes(source))
+    return err("verify_not_supported", 400, { message: "Bio-code verification is available for GitHub, LeetCode and HackerRank." });
+  const conn = await getConnection(env, user.id, source);
+  if (!conn?.external_username)
+    return err("not_connected", 404, { message: `Save your ${source} username first.` });
+  if (!conn.bio_code)
+    return err("no_bio_code", 409, { message: "No ownership code yet — re-save your username to generate one." });
+  let snap: SourceSnapshot;
+  try {
+    snap = await fetchSource(source as SyncSource, conn.external_username, env.GITHUB_TOKEN);
+  } catch (e) {
+    const message = e instanceof SourceError ? e.message : "Could not reach the public profile.";
+    return err(e instanceof SourceError ? e.code : "verify_failed", 502, { message });
+  }
+  if (snap.bio == null)
+    return json({ verified: false, status: "pending",
+      message: `Your public ${source} bio/about text is not readable, so the code cannot be checked yet. Make sure your profile is public and the code is in your bio/about.` });
+  const found = snap.bio.toLowerCase().includes(conn.bio_code.toLowerCase());
+  await env.DB.prepare(
+    "UPDATE connected_accounts SET verification_status = ?3, updated_at = datetime('now') WHERE student_id = ?1 AND source = ?2")
+    .bind(user.id, source, found ? "verified" : "failed").run();
+  return json(found
+    ? { verified: true, status: "verified", message: "Ownership verified — code found in your public bio. You can remove the code from your bio now." }
+    : { verified: false, status: "failed", message: `Code ${conn.bio_code} was not found in your public ${source} bio/about. Add it exactly, save, wait a moment, then verify again.` });
 }
 
 // ---------- teacher students (own classes only, fail closed) ----------
@@ -420,7 +556,7 @@ async function teacherStudentDetail(env: Env, user: UserRow, studentId: string):
   const connections = await env.DB.prepare(
     `SELECT source, external_username, verification_status, connected_at
      FROM connected_accounts WHERE student_id = ?1 ORDER BY source`).bind(studentId).all();
-  return json({ student: publicUser(student), classes: classes.results, connections: connections.results });
+  return json({ student: publicUser(student), classes: classes.results, connections: connections.results, analyzer: await analyzerSummary(env, studentId) });
 }
 
 // ---------- router ----------
@@ -499,6 +635,22 @@ async function route(req: Request, env: Env): Promise<Response> {
   if (r === "DELETE /connections") {
     const user = await getSessionUser(req, env);
     return requireRole(user, "student") ?? deleteConnection(req, env, user!);
+  }
+  const syncMatch = url.pathname.match(/^\/connections\/([^/]+)\/sync$/);
+  if (req.method === "POST" && syncMatch) {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "student") ?? syncConnection(env, user!, decodeURIComponent(syncMatch[1]));
+  }
+  const verifyMatch = url.pathname.match(/^\/connections\/([^/]+)\/verify$/);
+  if (req.method === "POST" && verifyMatch) {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "student") ?? verifyConnection(env, user!, decodeURIComponent(verifyMatch[1]));
+  }
+  if (r === "GET /analyzer/me") {
+    const user = await getSessionUser(req, env);
+    const denied = requireRole(user, "student");
+    if (denied) return denied;
+    return json(await analyzerSummary(env, user!.id));
   }
   if (r === "GET /teacher/students") {
     const user = await getSessionUser(req, env);

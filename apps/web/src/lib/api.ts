@@ -43,6 +43,10 @@ function friendly(code: string | undefined, status: number): string {
     case "invalid_username": return "Username can contain letters, numbers, dots, dashes and underscores.";
     case "username_required": return "Enter your username for this source.";
     case "invalid_source": return "Choose a valid source.";
+    case "not_connected": return "Save your username first.";
+    case "profile_not_found": return "No public profile found for that username.";
+    case "rate_limited": return "Rate limit hit — try again in a few minutes.";
+    case "source_unavailable": return "That source is unreachable right now. Previous data is kept.";
     default: return `Something went wrong (${status}). Please try again.`;
   }
 }
@@ -58,6 +62,25 @@ export interface ApiConnection {
   connected_at: string | null;
   created_at?: string;
   updated_at?: string;
+  bio_code?: string | null;
+  last_success_at?: string | null;
+  last_error?: string | null;
+}
+export interface SourceSnapshot {
+  source: SourceId; username: string; fetchedAt: string;
+  provenance: string; bio: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  stats: Record<string, any>;
+}
+export interface ScoreComponent {
+  component: string; label: string; weight: number;
+  fraction: number | null; points: number | null;
+  status: "scored" | "unavailable"; detail: string;
+}
+export interface AnalyzerData {
+  sources: { source: SourceId; status: "synced" | "unavailable"; snapshot: SourceSnapshot | null }[];
+  connections: ApiConnection[];
+  score: { rubricVersion: string; total: number | null; availableWeight: number; components: ScoreComponent[]; note: string };
 }
 export interface TeacherStudent {
   id: string; email: string; display_name: string;

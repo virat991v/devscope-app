@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import AppShell from "@/components/AppShell";
 import { PageHeader, Card, EmptyState, StatusPill } from "@/components/AppUI";
-import { api, ApiError, type ApiConnection, type ApiUser } from "@/lib/api";
+import { api, ApiError, type AnalyzerData, type ApiConnection, type ApiUser } from "@/lib/api";
+import { ScoreBreakdown, SourceSummaryList } from "@/components/AnalyzerSummary";
 import { SOURCES } from "@/lib/sources";
 
 interface StudentDetail {
   student: ApiUser & { createdAt?: string };
   classes: { id: string; name: string; joined_at: string }[];
   connections: ApiConnection[];
+  analyzer?: AnalyzerData;
 }
 
 function StudentInner() {
@@ -38,7 +40,7 @@ function StudentInner() {
   }
   if (!detail) return <p className="eyebrow">{"// Loading student…"}</p>;
 
-  const { student, classes, connections } = detail;
+  const { student, classes, connections, analyzer } = detail;
   const bySource = new Map(connections.map((c) => [c.source, c]));
 
   return (
@@ -74,14 +76,15 @@ function StudentInner() {
         </ul>
       </Card>
 
-      <div className="grid md:grid-cols-3 gap-6">
-        <Card>
-          <p className="eyebrow">{"// Analyzer"}</p>
-          <div className="mt-3">
-            <EmptyState title="No score yet"
-              body="This student's DEVSCOPE score appears after their sources are verified and analysed (Phase 3). Missing sources are labelled unavailable, never zero." />
-          </div>
-        </Card>
+      <Card>
+        <p className="eyebrow">{"// Analyzer — real synced evidence"}</p>
+        <div className="mt-4">
+          {analyzer ? <><ScoreBreakdown data={analyzer} /><div className="mt-8"><SourceSummaryList data={analyzer} /></div></>
+            : <EmptyState title="No score yet" body="This student's score appears after they connect and sync sources. Missing sources are labelled unavailable, never zero." />}
+        </div>
+      </Card>
+
+      <div className="grid md:grid-cols-2 gap-6">
         <Card>
           <p className="eyebrow">{"// Progress report"}</p>
           <div className="mt-3">
