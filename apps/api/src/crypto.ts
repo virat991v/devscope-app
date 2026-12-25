@@ -2,7 +2,7 @@
 // Passwords: PBKDF2-SHA256, per-user salt. Session/invite tokens: random
 // opaque strings, only their SHA-256 hash is stored at rest.
 
-export const PBKDF2_ITERATIONS = 210_000;
+export const PBKDF2_ITERATIONS = 100_000;
 
 const enc = new TextEncoder();
 

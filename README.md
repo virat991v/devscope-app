@@ -83,7 +83,7 @@ API (`apps/api`, deployed https://devscope-api.aryanvirat111.workers.dev):
 `POST /auth/register|login|logout`, `GET /auth/me`,
 `GET /auth/google|github/start|callback`, `POST/GET /classes`,
 `POST /join`, `GET /classes/:id/members`, `GET /teacher/students/:id`.
-Passwords PBKDF2-SHA256 (210k iterations, salted); session + invite
+Passwords PBKDF2-SHA256 (100k iterations, salted); session + invite
 tokens random, SHA-256 hashed at rest; teacher access fail-closed via
 class_teachers + memberships. CORS: localhost + *.pages.dev.
 OAuth callback redirects to `WEB_BASE_URL/dashboard#token=...`
