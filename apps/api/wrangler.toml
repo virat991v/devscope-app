@@ -23,7 +23,9 @@ queue = "devscope-jobs"
 queue = "devscope-jobs"
 
 [vars]
-ENVIRONMENT = "development"
+ENVIRONMENT = "production"
+OAUTH_REDIRECT_BASE = "https://devscope-api.aryanvirat111.workers.dev"
+WEB_BASE_URL = "http://localhost:3000" # change to Pages URL when web deploys
 # Non-secret config only. Secret NAMES (set via wrangler secret put):
 # GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_SECRET, SESSION_SECRET,
 # TURNSTILE_SECRET_KEY, ANALYZER_SHARED_SECRET

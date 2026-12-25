@@ -1,92 +1,383 @@
 import type { Role } from "@devscope/shared";
+import { hashPassword, verifyPassword, randomToken, sha256Hex, signState, verifyState } from "./crypto";
 
 export interface Env {
   DB: D1Database;
-  FILES: R2Bucket;
+  FILES?: R2Bucket; // binding commented out until R2 enabled
   JOBS: Queue;
   ENVIRONMENT: string;
-  // Secrets (wrangler secret put): GOOGLE_CLIENT_SECRET,
-  // GITHUB_CLIENT_SECRET, SESSION_SECRET, TURNSTILE_SECRET_KEY,
-  // ANALYZER_SHARED_SECRET. Never return these from any route.
+  // OAuth (wrangler secret put; client IDs may also be vars):
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  SESSION_SECRET?: string; // signs OAuth state; falls back to client secret
+  OAUTH_REDIRECT_BASE?: string; // e.g. https://devscope-api.aryanvirat111.workers.dev
+  WEB_BASE_URL?: string; // e.g. http://localhost:3000 or https://<app>.pages.dev
+  TURNSTILE_SECRET_KEY?: string;
+  ANALYZER_SHARED_SECRET?: string;
 }
 
-interface SessionUser { id: string; role: Role }
+interface UserRow { id: string; email: string; display_name: string; role: Role; password_hash: string | null; created_at: string }
+const publicUser = (u: UserRow) => ({ id: u.id, email: u.email, displayName: u.display_name, role: u.role, createdAt: u.created_at });
 
+// ---------- CORS + responses ----------
+function corsOrigin(req: Request): string | null {
+  const origin = req.headers.get("origin");
+  if (!origin) return null;
+  try {
+    const { hostname, protocol } = new URL(origin);
+    if (hostname === "localhost" || hostname === "127.0.0.1") return origin;
+    if (protocol === "https:" && hostname.endsWith(".pages.dev")) return origin;
+  } catch { /* ignore */ }
+  return null;
+}
+function withCors(req: Request, res: Response): Response {
+  const origin = corsOrigin(req);
+  if (!origin) return res;
+  const h = new Headers(res.headers);
+  h.set("access-control-allow-origin", origin);
+  h.set("access-control-allow-methods", "GET,POST,OPTIONS");
+  h.set("access-control-allow-headers", "content-type,authorization");
+  h.set("vary", "origin");
+  return new Response(res.body, { status: res.status, headers: h });
+}
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const err = (code: string, status: number, extra: Record<string, unknown> = {}) =>
+  json({ error: { code, ...extra } }, status);
 
-const notImplemented = (feature: string) =>
-  json({ error: { code: "not_implemented", feature, phase: 1,
-    message: `${feature} is a Phase 1 stub; wiring is the next step.` } }, 501);
+// ---------- helpers ----------
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+async function readJson(req: Request): Promise<Record<string, unknown> | null> {
+  try { const b = await req.json(); return typeof b === "object" && b ? (b as Record<string, unknown>) : null; }
+  catch { return null; }
+}
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-/**
- * Session middleware skeleton.
- * TODO(phase1): read `devscope_session` cookie, hash it, look up
- * sessions table, check expiry, return user. Until then: always null,
- * so guarded routes correctly reject.
- */
-async function getSessionUser(_req: Request, _env: Env): Promise<SessionUser | null> {
+async function createSession(env: Env, userId: string): Promise<string> {
+  const token = randomToken(32);
+  const expires = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  await env.DB.prepare("INSERT INTO sessions (id, user_id, expires_at) VALUES (?1, ?2, ?3)")
+    .bind(await sha256Hex(token), userId, expires).run();
+  return token;
+}
+
+async function getSessionUser(req: Request, env: Env): Promise<UserRow | null> {
+  const auth = req.headers.get("authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return null;
+  const tokenHash = await sha256Hex(auth.slice(7).trim());
+  const row = await env.DB.prepare(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.id = ?1 AND s.expires_at > datetime('now')`,
+  ).bind(tokenHash).first<UserRow>();
+  return row ?? null;
+}
+function requireRole(user: UserRow | null, role: Role): Response | null {
+  if (!user) return err("unauthorized", 401);
+  if (user.role !== role) return err("forbidden", 403, { requiredRole: role });
   return null;
 }
 
-function requireRole(user: SessionUser | null, role: Role): Response | null {
-  if (!user) return json({ error: { code: "unauthorized" } }, 401);
-  if (user.role !== role) return json({ error: { code: "forbidden", requiredRole: role } }, 403);
-  return null;
+/** Privacy guard: teacher may view a student ONLY via shared class. Fail closed. */
+async function teacherCanViewStudent(env: Env, teacherId: string, studentId: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS ok FROM class_teachers ct
+     JOIN memberships m ON m.class_id = ct.class_id
+     WHERE ct.teacher_id = ?1 AND m.student_id = ?2 LIMIT 1`,
+  ).bind(teacherId, studentId).first();
+  return !!row;
 }
 
-/**
- * Privacy guard for teacher -> student access (see db schema comments).
- * TODO(phase5): implement as a single D1 query joining class_teachers
- * AND memberships; never authorise by student_id alone.
- */
-async function teacherCanViewStudent(
-  _env: Env, _teacherId: string, _studentId: string,
-): Promise<boolean> {
-  return false; // fail closed until implemented + tested
+// ---------- email auth ----------
+async function register(req: Request, env: Env): Promise<Response> {
+  const b = await readJson(req);
+  if (!b) return err("invalid_json", 400);
+  const email = str(b.email).toLowerCase();
+  const password = typeof b.password === "string" ? b.password : "";
+  const name = str(b.name) || str(b.displayName);
+  const role = b.role;
+  if (!EMAIL_RE.test(email)) return err("invalid_email", 400);
+  if (password.length < 8) return err("weak_password", 400, { message: "Password must be at least 8 characters." });
+  if (!name) return err("name_required", 400);
+  if (role !== "student" && role !== "teacher") return err("invalid_role", 400);
+
+  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?1").bind(email).first();
+  if (existing) return err("email_taken", 409, { message: "An account with this email already exists. Log in instead." });
+
+  const id = crypto.randomUUID();
+  const passwordHash = await hashPassword(password);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email, display_name, role, password_hash) VALUES (?1,?2,?3,?4,?5)")
+        .bind(id, email, name, role, passwordHash),
+      env.DB.prepare("INSERT INTO auth_accounts (id, user_id, provider, provider_account_id) VALUES (?1,?2,'email',?3)")
+        .bind(crypto.randomUUID(), id, email),
+    ]);
+  } catch (e) {
+    if (String(e).includes("UNIQUE")) return err("email_taken", 409);
+    throw e;
+  }
+  const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?1").bind(id).first<UserRow>();
+  return json({ token: await createSession(env, id), user: publicUser(user!) }, 201);
 }
 
+async function login(req: Request, env: Env): Promise<Response> {
+  const b = await readJson(req);
+  if (!b) return err("invalid_json", 400);
+  const email = str(b.email).toLowerCase();
+  const password = typeof b.password === "string" ? b.password : "";
+  const user = await env.DB.prepare("SELECT * FROM users WHERE email = ?1").bind(email).first<UserRow>();
+  // Same error for unknown email / OAuth-only / wrong password (no enumeration).
+  if (!user || !(await verifyPassword(password, user.password_hash)))
+    return err("invalid_credentials", 401, { message: "Email or password is incorrect." });
+  return json({ token: await createSession(env, user.id), user: publicUser(user) });
+}
+
+// ---------- OAuth (Google + GitHub) ----------
+// Choice: on callback we redirect to `${WEB_BASE_URL}/dashboard#token=...`
+// (fragment, never sent to servers/logs); dashboard stores it in
+// localStorage and clears the fragment. Without WEB_BASE_URL, JSON is returned.
+type Provider = "google" | "github";
+interface OAuthState { provider: Provider; role: Role; invite?: string; exp: number; nonce: string }
+
+function oauthConfig(env: Env, provider: Provider) {
+  const id = provider === "google" ? env.GOOGLE_CLIENT_ID : env.GITHUB_CLIENT_ID;
+  const secret = provider === "google" ? env.GOOGLE_CLIENT_SECRET : env.GITHUB_CLIENT_SECRET;
+  return id && secret ? { id, secret } : null;
+}
+const oauthNotConfigured = (provider: Provider) => err("oauth_not_configured", 501, {
+  message: `${provider} OAuth is not configured yet. Create the OAuth app and set ${provider.toUpperCase()}_CLIENT_ID / ${provider.toUpperCase()}_CLIENT_SECRET via wrangler secret put (see README).`,
+});
+
+async function oauthStart(req: Request, env: Env, provider: Provider): Promise<Response> {
+  const cfg = oauthConfig(env, provider);
+  if (!cfg) return oauthNotConfigured(provider);
+  const url = new URL(req.url);
+  const role: Role = url.searchParams.get("role") === "teacher" ? "teacher" : "student";
+  const invite = url.searchParams.get("invite") ?? undefined;
+  const state = await signState(
+    { provider, role, invite, exp: Date.now() + 10 * 60 * 1000, nonce: randomToken(16) } satisfies OAuthState,
+    env.SESSION_SECRET ?? cfg.secret,
+  );
+  const base = (env.OAUTH_REDIRECT_BASE ?? url.origin).replace(/\/$/, "");
+  const redirectUri = `${base}/auth/${provider}/callback`;
+  const authUrl = provider === "google"
+    ? `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
+        client_id: cfg.id, redirect_uri: redirectUri, response_type: "code",
+        scope: "openid email profile", state, prompt: "select_account" })}`
+    : `https://github.com/login/oauth/authorize?${new URLSearchParams({
+        client_id: cfg.id, redirect_uri: redirectUri, scope: "read:user user:email", state })}`;
+  return Response.redirect(authUrl, 302);
+}
+
+async function oauthProfile(provider: Provider, cfg: { id: string; secret: string }, code: string, redirectUri: string) {
+  if (provider === "google") {
+    const tok = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: cfg.id, client_secret: cfg.secret, redirect_uri: redirectUri, grant_type: "authorization_code" }),
+    });
+    if (!tok.ok) return null;
+    const { access_token } = await tok.json() as { access_token?: string };
+    if (!access_token) return null;
+    const info = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${access_token}` } });
+    if (!info.ok) return null;
+    const p = await info.json() as { sub: string; email?: string; name?: string; email_verified?: boolean };
+    return p.email && p.email_verified !== false
+      ? { providerAccountId: p.sub, email: p.email.toLowerCase(), name: p.name || p.email.split("@")[0] } : null;
+  }
+  const tok = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ code, client_id: cfg.id, client_secret: cfg.secret, redirect_uri: redirectUri }),
+  });
+  if (!tok.ok) return null;
+  const { access_token } = await tok.json() as { access_token?: string };
+  if (!access_token) return null;
+  const headers = { authorization: `Bearer ${access_token}`, accept: "application/vnd.github+json", "user-agent": "devscope-api" };
+  const info = await fetch("https://api.github.com/user", { headers });
+  if (!info.ok) return null;
+  const p = await info.json() as { id: number; login: string; name?: string; email?: string };
+  let email = p.email;
+  if (!email) {
+    const emails = await fetch("https://api.github.com/user/emails", { headers });
+    if (emails.ok) {
+      const list = await emails.json() as { email: string; primary: boolean; verified: boolean }[];
+      email = (list.find((e) => e.primary && e.verified) ?? list.find((e) => e.verified))?.email;
+    }
+  }
+  return email ? { providerAccountId: String(p.id), email: email.toLowerCase(), name: p.name || p.login } : null;
+}
+
+async function oauthCallback(req: Request, env: Env, provider: Provider): Promise<Response> {
+  const cfg = oauthConfig(env, provider);
+  if (!cfg) return oauthNotConfigured(provider);
+  const url = new URL(req.url);
+  const code = url.searchParams.get("code");
+  const stateRaw = url.searchParams.get("state") ?? "";
+  const state = await verifyState<OAuthState>(stateRaw, env.SESSION_SECRET ?? cfg.secret);
+  if (!code || !state || state.provider !== provider || state.exp < Date.now())
+    return err("oauth_state_invalid", 400, { message: "OAuth state check failed; please try logging in again." });
+
+  const base = (env.OAUTH_REDIRECT_BASE ?? url.origin).replace(/\/$/, "");
+  const profile = await oauthProfile(provider, cfg, code, `${base}/auth/${provider}/callback`);
+  if (!profile) return err("oauth_profile_failed", 502, { message: `Could not read your ${provider} profile/email.` });
+
+  // Upsert: known auth_account -> that user; else known email -> link; else create.
+  let user = await env.DB.prepare(
+    `SELECT u.* FROM auth_accounts a JOIN users u ON u.id = a.user_id
+     WHERE a.provider = ?1 AND a.provider_account_id = ?2`,
+  ).bind(provider, profile.providerAccountId).first<UserRow>();
+  if (!user) {
+    user = await env.DB.prepare("SELECT * FROM users WHERE email = ?1").bind(profile.email).first<UserRow>() ?? null;
+    if (user) {
+      await env.DB.prepare("INSERT OR IGNORE INTO auth_accounts (id, user_id, provider, provider_account_id) VALUES (?1,?2,?3,?4)")
+        .bind(crypto.randomUUID(), user.id, provider, profile.providerAccountId).run();
+    } else {
+      const id = crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users (id, email, display_name, role) VALUES (?1,?2,?3,?4)")
+          .bind(id, profile.email, profile.name, state.role),
+        env.DB.prepare("INSERT INTO auth_accounts (id, user_id, provider, provider_account_id) VALUES (?1,?2,?3,?4)")
+          .bind(crypto.randomUUID(), id, provider, profile.providerAccountId),
+      ]);
+      user = await env.DB.prepare("SELECT * FROM users WHERE id = ?1").bind(id).first<UserRow>() ?? null;
+    }
+  }
+  const token = await createSession(env, user!.id);
+  if (env.WEB_BASE_URL) {
+    const invite = state.invite ? `&invite=${encodeURIComponent(state.invite)}` : "";
+    return Response.redirect(`${env.WEB_BASE_URL.replace(/\/$/, "")}/dashboard#token=${token}${invite}`, 302);
+  }
+  return json({ token, user: publicUser(user!), invite: state.invite ?? null });
+}
+
+// ---------- classes ----------
+async function createClass(req: Request, env: Env, user: UserRow): Promise<Response> {
+  const b = await readJson(req);
+  const name = str(b?.name);
+  if (!name || name.length > 120) return err("invalid_class_name", 400);
+  const classId = crypto.randomUUID();
+  const inviteToken = randomToken(24);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO classes (id, name, created_by) VALUES (?1,?2,?3)").bind(classId, name, user.id),
+    env.DB.prepare("INSERT INTO class_teachers (class_id, teacher_id) VALUES (?1,?2)").bind(classId, user.id),
+    env.DB.prepare("INSERT INTO invitations (id, class_id, token_hash, created_by) VALUES (?1,?2,?3,?4)")
+      .bind(crypto.randomUUID(), classId, await sha256Hex(inviteToken), user.id),
+  ]);
+  // Plaintext invite token returned exactly once; only its hash is stored.
+  return json({ class: { id: classId, name, createdBy: user.id }, inviteToken }, 201);
+}
+
+async function listClasses(env: Env, user: UserRow): Promise<Response> {
+  const rows = user.role === "teacher"
+    ? await env.DB.prepare(
+        `SELECT c.id, c.name, c.created_by, c.created_at,
+                (SELECT COUNT(*) FROM memberships m WHERE m.class_id = c.id) AS member_count
+         FROM classes c JOIN class_teachers ct ON ct.class_id = c.id
+         WHERE ct.teacher_id = ?1 ORDER BY c.created_at DESC`).bind(user.id).all()
+    : await env.DB.prepare(
+        `SELECT c.id, c.name, c.created_by, c.created_at, m.joined_at
+         FROM classes c JOIN memberships m ON m.class_id = c.id
+         WHERE m.student_id = ?1 ORDER BY m.joined_at DESC`).bind(user.id).all();
+  return json({ classes: rows.results });
+}
+
+async function joinClass(req: Request, env: Env, user: UserRow): Promise<Response> {
+  const b = await readJson(req);
+  const token = str(b?.token);
+  if (!token) return err("token_required", 400);
+  const invite = await env.DB.prepare(
+    `SELECT i.class_id, c.name FROM invitations i JOIN classes c ON c.id = i.class_id
+     WHERE i.token_hash = ?1 AND i.revoked_at IS NULL
+       AND (i.expires_at IS NULL OR i.expires_at > datetime('now'))`,
+  ).bind(await sha256Hex(token)).first<{ class_id: string; name: string }>();
+  if (!invite) return err("invalid_invite", 404, { message: "This invite link is invalid or expired." });
+  const before = await env.DB.prepare("SELECT 1 AS ok FROM memberships WHERE class_id = ?1 AND student_id = ?2")
+    .bind(invite.class_id, user.id).first();
+  await env.DB.prepare("INSERT OR IGNORE INTO memberships (class_id, student_id) VALUES (?1,?2)")
+    .bind(invite.class_id, user.id).run();
+  return json({ class: { id: invite.class_id, name: invite.name }, alreadyMember: !!before });
+}
+
+async function classMembers(env: Env, user: UserRow, classId: string): Promise<Response> {
+  const owns = await env.DB.prepare("SELECT 1 AS ok FROM class_teachers WHERE class_id = ?1 AND teacher_id = ?2")
+    .bind(classId, user.id).first();
+  if (!owns) return err("forbidden", 403, { reason: "not_your_class" }); // fail closed
+  const rows = await env.DB.prepare(
+    `SELECT u.id, u.email, u.display_name, m.joined_at
+     FROM memberships m JOIN users u ON u.id = m.student_id
+     WHERE m.class_id = ?1 ORDER BY u.display_name`).bind(classId).all();
+  return json({ members: rows.results });
+}
+
+// ---------- router ----------
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    const url = new URL(req.url);
-    const route = `${req.method} ${url.pathname}`;
-
-    if (route === "GET /health")
-      return json({ ok: true, service: "devscope-api", environment: env.ENVIRONMENT });
-
-    // --- Auth stubs (Google + GitHub OAuth, email+password) ---
-    if (route === "GET /auth/google/start") return notImplemented("google_oauth_start");
-    if (route === "GET /auth/google/callback") return notImplemented("google_oauth_callback");
-    if (route === "GET /auth/github/start") return notImplemented("github_oauth_start");
-    if (route === "GET /auth/github/callback") return notImplemented("github_oauth_callback");
-    if (route === "POST /auth/email/signup") return notImplemented("email_signup");
-    if (route === "POST /auth/email/login") return notImplemented("email_login");
-    if (route === "POST /auth/logout") return notImplemented("logout");
-
-    // --- Classes (guarded; stubs behind auth) ---
-    if (route === "POST /classes") {
-      const user = await getSessionUser(req, env);
-      return requireRole(user, "teacher") ?? notImplemented("create_class");
+    if (req.method === "OPTIONS") return withCors(req, new Response(null, { status: 204 }));
+    try {
+      return withCors(req, await route(req, env));
+    } catch (e) {
+      console.error("unhandled", e);
+      return withCors(req, err("internal_error", 500));
     }
-    if (route === "POST /classes/join") {
-      const user = await getSessionUser(req, env);
-      return requireRole(user, "student") ?? notImplemented("join_class_by_invite");
-    }
-    const studentMatch = url.pathname.match(/^\/teacher\/students\/([^/]+)$/);
-    if (req.method === "GET" && studentMatch) {
-      const user = await getSessionUser(req, env);
-      const denied = requireRole(user, "teacher");
-      if (denied) return denied;
-      if (!(await teacherCanViewStudent(env, user!.id, studentMatch[1])))
-        return json({ error: { code: "forbidden", reason: "not_your_class_member" } }, 403);
-      return notImplemented("teacher_student_profile");
-    }
-
-    return json({ error: { code: "not_found", route } }, 404);
   },
-
-  // Queue consumer skeleton: sync/analyze jobs (Phase 2-3).
   async queue(batch: MessageBatch): Promise<void> {
-    for (const msg of batch.messages) msg.ack(); // TODO: dispatch by job kind
+    for (const msg of batch.messages) msg.ack(); // Phase 2-3 dispatch
   },
 };
+
+async function route(req: Request, env: Env): Promise<Response> {
+  const url = new URL(req.url);
+  const r = `${req.method} ${url.pathname}`;
+
+  if (r === "GET /health") return json({ ok: true, service: "devscope-api", environment: env.ENVIRONMENT });
+
+  // Auth
+  if (r === "POST /auth/register" || r === "POST /auth/email/signup") return register(req, env);
+  if (r === "POST /auth/login" || r === "POST /auth/email/login") return login(req, env);
+  if (r === "GET /auth/google/start") return oauthStart(req, env, "google");
+  if (r === "GET /auth/google/callback") return oauthCallback(req, env, "google");
+  if (r === "GET /auth/github/start") return oauthStart(req, env, "github");
+  if (r === "GET /auth/github/callback") return oauthCallback(req, env, "github");
+  if (r === "POST /auth/logout") {
+    const auth = req.headers.get("authorization") ?? "";
+    if (auth.startsWith("Bearer "))
+      await env.DB.prepare("DELETE FROM sessions WHERE id = ?1").bind(await sha256Hex(auth.slice(7).trim())).run();
+    return json({ ok: true });
+  }
+  if (r === "GET /auth/me") {
+    const user = await getSessionUser(req, env);
+    return user ? json({ user: publicUser(user) }) : err("unauthorized", 401);
+  }
+
+  // Classes
+  if (r === "POST /classes") {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "teacher") ?? createClass(req, env, user!);
+  }
+  if (r === "GET /classes") {
+    const user = await getSessionUser(req, env);
+    return user ? listClasses(env, user) : err("unauthorized", 401);
+  }
+  if (r === "POST /join" || r === "POST /classes/join") {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "student") ?? joinClass(req, env, user!);
+  }
+  const membersMatch = url.pathname.match(/^\/classes\/([^/]+)\/members$/);
+  if (req.method === "GET" && membersMatch) {
+    const user = await getSessionUser(req, env);
+    return requireRole(user, "teacher") ?? classMembers(env, user!, membersMatch[1]);
+  }
+  const studentMatch = url.pathname.match(/^\/teacher\/students\/([^/]+)$/);
+  if (req.method === "GET" && studentMatch) {
+    const user = await getSessionUser(req, env);
+    const denied = requireRole(user, "teacher");
+    if (denied) return denied;
+    if (!(await teacherCanViewStudent(env, user!.id, studentMatch[1])))
+      return err("forbidden", 403, { reason: "not_your_class_member" });
+    const student = await env.DB.prepare("SELECT * FROM users WHERE id = ?1").bind(studentMatch[1]).first<UserRow>();
+    return student ? json({ student: publicUser(student) }) : err("not_found", 404);
+  }
+
+  return err("not_found", 404, { route: r });
+}

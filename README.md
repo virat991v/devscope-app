@@ -69,10 +69,54 @@ sqlite3 /tmp/devscope.db < db/migrations/0001_init.sql
 ## Phase checkpoint status
 
 - Phase 0 Decisions ✅ (PLAN.md approved by Virat)
-- Phase 1 Foundations 🟡 scaffold done (this repo): landing/login/
+- Phase 1 Foundations 🟡 real auth + class create/join implemented (email works; OAuth needs apps+secrets, see below).
   invite pages, API stubs with auth-guard structure, analyzer scoring
   + tests, schema v1. Remaining: real auth wiring, Cloudflare
   resources, GitHub repo + CI.
   Checkpoint: Virat + friend can sign up, create/join a class.
 - Phase 2 Connections ⏳ · Phase 3 Analyzer+Score ⏳ ·
   Phase 4 Outputs ⏳ · Phase 5 Teacher ⏳ · Phase 6 Pilot ⏳
+
+## Phase 1 auth + classes (implemented)
+
+API (`apps/api`, deployed https://devscope-api.aryanvirat111.workers.dev):
+`POST /auth/register|login|logout`, `GET /auth/me`,
+`GET /auth/google|github/start|callback`, `POST/GET /classes`,
+`POST /join`, `GET /classes/:id/members`, `GET /teacher/students/:id`.
+Passwords PBKDF2-SHA256 (210k iterations, salted); session + invite
+tokens random, SHA-256 hashed at rest; teacher access fail-closed via
+class_teachers + memberships. CORS: localhost + *.pages.dev.
+OAuth callback redirects to `WEB_BASE_URL/dashboard#token=...`
+(fragment only); dashboard stores token in localStorage.
+
+### What Virat must do to enable Google/GitHub login
+
+Email+password works with no setup. For OAuth buttons:
+
+1. **Google**: console.cloud.google.com → APIs & Services →
+   Credentials → Create OAuth client ID (Web application).
+   Authorized redirect URI:
+   `https://devscope-api.aryanvirat111.workers.dev/auth/google/callback`
+   (configure OAuth consent screen first; External, add yourself as
+   test user while in Testing mode).
+2. **GitHub**: github.com → Settings → Developer settings →
+   OAuth Apps → New OAuth App. Homepage URL: web URL.
+   Authorization callback URL:
+   `https://devscope-api.aryanvirat111.workers.dev/auth/github/callback`
+3. Set secrets (paste values only into wrangler prompt, never chat/git):
+   ```bash
+   cd apps/api
+   wrangler secret put GOOGLE_CLIENT_ID
+   wrangler secret put GOOGLE_CLIENT_SECRET
+   wrangler secret put GITHUB_CLIENT_ID
+   wrangler secret put GITHUB_CLIENT_SECRET
+   wrangler secret put SESSION_SECRET   # any long random string
+   wrangler deploy
+   ```
+   Until then OAuth endpoints return honest `501 oauth_not_configured`.
+4. When web deploys to Pages, set `WEB_BASE_URL` in
+   `apps/api/wrangler.toml` to the Pages URL and redeploy api.
+   Web env: `NEXT_PUBLIC_API_URL` (defaults to workers.dev URL).
+
+Deploy: `cd apps/api && wrangler deploy` · web: `npm run build:web`
+then Pages. Verify auth crypto: `node --test apps/api/test/crypto.test.mjs`
