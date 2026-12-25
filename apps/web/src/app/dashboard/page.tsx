@@ -56,7 +56,8 @@ export default function DashboardPage() {
 
   async function joinByToken(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError(null);
-    const raw = String(new FormData(e.currentTarget).get("token") ?? "").trim();
+    const form = e.currentTarget;
+    const raw = String(new FormData(form).get("token") ?? "").trim();
     const token = raw.includes("/join/") ? raw.split("/join/")[1] : raw;
     try {
       await api("/join", { method: "POST", body: JSON.stringify({ token }) });
