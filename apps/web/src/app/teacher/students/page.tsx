@@ -22,7 +22,7 @@ function StudentsInner() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Students" title="Students in your classes"
+      <PageHeader index="03" eyebrow="Students" title="Students in your classes"
         sub="Only students who joined your classes appear here. Students in other teachers' classes are never visible to you." />
       {error && <p role="alert" className="text-error text-sm">{error}</p>}
       <Card>

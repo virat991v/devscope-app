@@ -100,7 +100,7 @@ function ClassInner() {
         </>
       ) : (
         <>
-          <section className="bg-electric rounded-card p-6">
+          <section className="bg-electric rounded-[22px] p-7">
             <p className="eyebrow text-white/70">{"// Membership"}</p>
             <h2 className="font-bold text-xl mt-2">You&apos;re in this class ✅</h2>
             {membership && <p className="text-white/80 text-sm mt-1">Joined {membership.joined_at}</p>}

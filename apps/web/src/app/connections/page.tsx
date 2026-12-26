@@ -205,7 +205,7 @@ function ConnectionsInner() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Connections" title="Connect your developer profiles"
+      <PageHeader index="05" eyebrow="Connections" title="Connect your developer profiles"
         sub="One click for GitHub and LinkedIn. LeetCode and HackerRank take 30 seconds with a code. Different email on each platform? No problem — everything links to your DEVSCOPE account. We never ask for your passwords." />
       {error && <p role="alert" className="text-error text-sm">{error}</p>}
       {notice && <p role="status" className="text-success text-sm">{notice}</p>}

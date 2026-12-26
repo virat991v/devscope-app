@@ -6,7 +6,7 @@ export default function ReportPage() {
   return (
     <AppShell role="student">
       <div className="space-y-6">
-        <PageHeader eyebrow="Progress report" title="Your progress, over time"
+        <PageHeader index="03" eyebrow="Progress report" title="Your progress, over time"
           sub="Platform breakdown, solved history, strengths, gaps and trends — built from stored snapshots of your real evidence." />
         <Card>
           <EmptyState

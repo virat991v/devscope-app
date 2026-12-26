@@ -6,11 +6,11 @@ function ResumeInner() {
   const user = useAppUser()!;
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="AI resume" title="A resume that updates itself"
+      <PageHeader index="04" eyebrow="AI resume" title="A resume that updates itself"
         sub="Generated only from supported evidence — factual projects, skills and certificates. No invented facts, ever." />
 
       {/* Paper-like preview sheet with the real account identity only. */}
-      <section className="bg-cream text-[#14161A] rounded-card p-8 md:p-12">
+      <section className="bg-cream text-[#14161A] rounded-[26px] p-8 md:p-12 shadow-[0_30px_80px_-40px_rgba(242,237,227,0.35)]">
         <p className="font-mono text-xs uppercase tracking-widest text-[#14161A]/60">{"// Resume preview"}</p>
         <h2 className="text-4xl font-bold mt-4">{user.displayName}</h2>
         <p className="text-[#14161A]/70 mt-1">{user.email}</p>

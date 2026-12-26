@@ -36,7 +36,7 @@ function SetupInner() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Guided setup" title="Set up your DEVSCOPE profile"
+      <PageHeader index="07" eyebrow="Guided setup" title="Set up your DEVSCOPE profile"
         sub="Required: GitHub + LinkedIn + LeetCode or HackerRank. Certificates if you have them." />
       <Card className={requiredDone ? "bg-electric border-electric" : ""}>
         <h2 className="font-bold text-lg">
@@ -50,7 +50,7 @@ function SetupInner() {
       </Card>
       <ol className="space-y-3">
         {steps.map((step) => (
-          <li key={step.n} className="bg-charcoal border border-white/10 rounded-card p-5 flex gap-4 items-start">
+          <li key={step.n} className="bg-charcoal border border-white/10 rounded-[20px] p-5 flex gap-4 items-start">
             <span aria-hidden className={`font-mono ${step.done ? "text-success" : "text-muted"}`}>
               {step.done ? "✓" : step.n}
             </span>

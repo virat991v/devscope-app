@@ -30,14 +30,14 @@ function StudentOverview() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Student overview" title={`Hello, ${user.displayName}`}
+      <PageHeader index="01" eyebrow="Student overview" title={`Hello, ${user.displayName}`}
         sub="Your evidence-backed developer profile, in one place." />
 
-      <section className="bg-electric rounded-card p-8">
+      <section className="relative overflow-hidden bg-electric rounded-[26px] p-8 md:p-10 shadow-[0_30px_80px_-30px_rgba(0,23,255,0.8)]">
         <p className="eyebrow text-white/70">{"// DEVSCOPE score"}</p>
         {analyzer?.score.total != null ? (
           <>
-            <h2 className="text-5xl font-bold mt-3 font-mono">{analyzer.score.total}<span className="text-2xl text-white/70"> / 1000</span></h2>
+            <h2 className="text-6xl md:text-7xl font-bold mt-3 font-mono tracking-tight">{analyzer.score.total}<span className="text-2xl text-white/70"> / 1000</span></h2>
             <p className="text-white/80 mt-2 max-w-2xl">
               Partial score from {analyzer.score.availableWeight}/1000 available weight
               ({analyzer.score.components.filter((c) => c.status === "scored").map((c) => `${c.label} ${c.points}/${c.weight}`).join(" · ")}).
@@ -124,18 +124,18 @@ function TeacherOverview() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Teacher overview" title={`Hello, ${user.displayName}`}
+      <PageHeader index="01" eyebrow="Teacher overview" title={`Hello, ${user.displayName}`}
         sub="Your classes and only your class members — student data stays private to their class teacher." />
 
       <div className="grid grid-cols-2 gap-6">
         <Card>
           <p className="eyebrow">{"// Classes"}</p>
-          <p className="text-5xl font-bold mt-3 font-mono">{classes.length}</p>
+          <p className="text-6xl md:text-7xl font-bold mt-3 font-mono tracking-tight">{classes.length}</p>
           <Link href="/classes" className="inline-block mt-3 text-sm underline underline-offset-4">View my classes →</Link>
         </Card>
         <Card>
           <p className="eyebrow">{"// Students"}</p>
-          <p className="text-5xl font-bold mt-3 font-mono">{totalStudents ?? "…"}</p>
+          <p className="text-6xl md:text-7xl font-bold mt-3 font-mono tracking-tight">{totalStudents ?? "…"}</p>
           <Link href="/teacher/students" className="inline-block mt-3 text-sm underline underline-offset-4">View all students →</Link>
         </Card>
       </div>

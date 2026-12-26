@@ -16,7 +16,7 @@ function ClassesInner() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="My classes" title={user.role === "teacher" ? "Classes you teach" : "Classes you joined"}
+      <PageHeader index={user.role === "teacher" ? "02" : "06"} eyebrow="My classes" title={user.role === "teacher" ? "Classes you teach" : "Classes you joined"}
         sub={user.role === "teacher"
           ? "Create a class, share its invite link, and open a class to see its members."
           : "Open a class to see your membership. Join a new one with your teacher's invite link."} />

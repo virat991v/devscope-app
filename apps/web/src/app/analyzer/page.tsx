@@ -23,7 +23,7 @@ function AnalyzerInner() {
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Analyzer" title="Evidence, source by source"
+      <PageHeader index="02" eyebrow="Analyzer" title="Evidence, source by source"
         sub="Every claim traces to source evidence with a date. Unavailable data is labelled unavailable — missing is never scored as zero." />
 
       <Card>
@@ -43,7 +43,7 @@ function AnalyzerInner() {
           {SOURCES.map((s) => (
             <button key={s.id} role="tab" aria-selected={tab === s.id} onClick={() => setTab(s.id)}
               className={`rounded-full px-5 py-2.5 min-h-[40px] border text-sm transition-colors ${
-                tab === s.id ? "bg-electric border-electric text-white" : "border-white/10 bg-charcoal text-muted hover:text-white"}`}>
+                tab === s.id ? "bg-electric border-electric text-white font-bold" : "border-white/10 bg-charcoal text-muted hover:text-white"}`}>
               {s.label}
             </button>
           ))}

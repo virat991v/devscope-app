@@ -85,9 +85,9 @@ export function ClassList({ classes, role }: { classes: ApiClass[]; role: "stude
   return (
     <ul className="space-y-3 mt-4">
       {classes.map((c) => (
-        <li key={c.id} className="bg-charcoal border border-white/10 rounded-card p-5">
+        <li key={c.id} className="bg-charcoal/80 border border-white/10 rounded-[20px] p-5 hover:border-electric/60 transition-colors">
           <div className="flex items-center justify-between gap-4 flex-wrap">
-            <Link href={`/classes/${c.id}`} className="font-medium hover:text-electric">
+            <Link href={`/classes/${c.id}`} className="font-bold text-lg hover:text-electric transition-colors">
               {c.name} <span aria-hidden="true">→</span>
             </Link>
             <span className="text-muted text-sm">

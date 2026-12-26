@@ -10,12 +10,20 @@ export function ScoreBreakdown({ data }: { data: AnalyzerData }) {
   const { score } = data;
   return (
     <div>
-      <p className="font-mono text-sm">
-        {score.total != null
-          ? <>Total: <span className="text-2xl font-bold">{score.total}</span> / 1000
-              <span className="text-muted"> · based on {score.availableWeight}/1000 available weight</span></>
-          : <>Total: — / 1000 <span className="text-muted">(no synced evidence yet)</span></>}
-      </p>
+      <div className="flex items-end gap-4 flex-wrap">
+        <p className="font-mono text-6xl md:text-7xl font-bold leading-none tracking-tight">
+          {score.total != null ? score.total : "—"}
+          <span className="text-2xl text-muted"> / 1000</span>
+        </p>
+        <p className="text-muted text-sm pb-1.5">
+          {score.total != null
+            ? <>based on {score.availableWeight}/1000 available weight<br />missing sources excluded, never zero</>
+            : "no synced evidence yet — connect + sync a source"}
+        </p>
+      </div>
+      <div aria-hidden className="h-2 rounded-full bg-white/10 mt-5 overflow-hidden">
+        <div className="ds-bar h-full rounded-full bg-electric" style={{ width: `${score.total != null ? Math.min(100, score.total / 10) : 0}%` }} />
+      </div>
       <ul className="mt-5 space-y-3 text-sm">
         {score.components.map((c) => (
           <li key={c.component} className="border-b border-white/5 pb-3">
@@ -25,7 +33,10 @@ export function ScoreBreakdown({ data }: { data: AnalyzerData }) {
                 {c.status === "scored" ? `${c.points} / ${c.weight} pts` : `${c.weight} pts · unavailable`}
               </span>
             </div>
-            <p className="text-muted text-xs mt-1">{c.detail}</p>
+            <div aria-hidden className="h-1.5 rounded-full bg-white/10 mt-2.5 overflow-hidden">
+              <div className="ds-bar h-full rounded-full bg-electric" style={{ width: `${c.status === "scored" && c.points != null ? Math.min(100, (c.points / c.weight) * 100) : 0}%` }} />
+            </div>
+            <p className="text-muted text-xs mt-2">{c.detail}</p>
           </li>
         ))}
       </ul>
@@ -36,9 +47,9 @@ export function ScoreBreakdown({ data }: { data: AnalyzerData }) {
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="bg-ink border border-white/10 rounded-control px-4 py-3">
+    <div className="bg-ink/70 border border-white/10 rounded-[16px] px-4 py-3.5">
       <p className="eyebrow">{`// ${label}`}</p>
-      <p className="font-mono text-xl mt-1">{value}</p>
+      <p className="font-mono text-2xl font-bold mt-1.5">{value}</p>
     </div>
   );
 }
