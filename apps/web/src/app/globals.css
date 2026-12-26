@@ -7,3 +7,23 @@ body { background: #0a0a0a; color: #fff; }
   letter-spacing: 0.12em; font-size: 12px; color: #a8a8a8; }
 :focus-visible { outline: 2px solid #0017ff; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Home page only (redesign concept) — scoped under .ds-home */
+.ds-home .ds-grid-bg {
+  background-image:
+    linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px);
+  background-size: 72px 72px;
+}
+.ds-home .ds-reveal { opacity: 0; transform: translateY(26px); transition: opacity .7s ease, transform .7s cubic-bezier(.22,1,.36,1); }
+.ds-home .ds-reveal.is-in { opacity: 1; transform: none; }
+.ds-home .ds-marquee { animation: ds-marquee 26s linear infinite; width: max-content; }
+@keyframes ds-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.ds-home .ds-caret::after { content: ""; display: inline-block; width: 3px; height: .82em; margin-left: 6px; vertical-align: -0.08em; background: #0017ff; animation: ds-blink 1s steps(1) infinite; }
+@keyframes ds-blink { 50% { opacity: 0; } }
+.ds-home .ds-bar { animation: ds-bar 1.2s cubic-bezier(.22,1,.36,1) both; transform-origin: left; }
+@keyframes ds-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .ds-home .ds-reveal { opacity: 1; transform: none; }
+  .ds-home .ds-caret::after { display: none; }
+}
