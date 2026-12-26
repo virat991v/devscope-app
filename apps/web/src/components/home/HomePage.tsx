@@ -102,18 +102,21 @@ function FieldCanvas({ pair, paused, reduced, light = false, className = "" }: {
         for (let x = 0; x < cols; x++) {
           const i = y * cols + x;
           const px = x * cell + cell / 2, py = y * cell + cell / 2;
-          const wave = Math.sin(x * 0.32 + time * 0.7) + Math.cos(y * 0.4 - time * 0.55) + Math.sin((x + y) * 0.16 + time * 0.4);
+          const wave = Math.sin(x * 0.32 + time * 0.9) + Math.cos(y * 0.4 - time * 0.7) + Math.sin((x + y) * 0.16 + time * 0.55);
           const dx = px - mouse.x, dy = py - mouse.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
-          const cursorBoost = dist < 150 ? (1 - dist / 150) * 1.6 : 0;
-          const v = wave + (cells[i] - 0.5) * 1.4 + cursorBoost;
-          const isOn = v > 0.55;
+          const cursorBoost = dist < 190 ? (1 - dist / 190) * 2.2 : 0;
+          const v = wave + (cells[i] - 0.5) * 1.6 + cursorBoost;
+          const isOn = v > 0.45;
           const strength = Math.min(1, Math.abs(v) / 2.4);
+          // Per-cell blink: each cell pulses on its own phase so the
+          // field visibly twinkles/flips like the concept demo.
+          const blink = 0.55 + 0.45 * Math.sin(time * 3.2 + cells[i] * 12.56 + x * 0.35 + y * 0.21);
           if (isOn) {
-            ctx.fillStyle = stateRef.current.light ? `rgba(242,237,227,${0.3 + strength * 0.6})` : `rgba(0,23,255,${0.35 + strength * 0.65})`;
+            ctx.fillStyle = stateRef.current.light ? `rgba(242,237,227,${(0.35 + strength * 0.65) * blink})` : `rgba(0,23,255,${Math.min(1, (0.45 + strength * 0.7) * blink + cursorBoost * 0.25)})`;
             ctx.fillText(on, px, py);
-          } else if (strength > 0.28) {
-            ctx.fillStyle = `rgba(168,168,168,${0.1 + strength * 0.22})`;
+          } else if (strength > 0.22) {
+            ctx.fillStyle = `rgba(168,168,168,${(0.12 + strength * 0.3) * blink})`;
             ctx.fillText(off, px, py);
           }
         }
@@ -125,10 +128,11 @@ function FieldCanvas({ pair, paused, reduced, light = false, className = "" }: {
       raf = requestAnimationFrame(loop);
       const s = stateRef.current;
       if (s.paused || s.reduced || !visible || document.hidden) return;
-      if (now - last < 80) return; // ~12fps, plenty for a field
-      last = now; t += 0.045;
-      // slow cellular drift: a few cells flip each tick
-      for (let k = 0; k < 14; k++) {
+      if (now - last < 50) return; // ~20fps so blinking is clearly visible
+      last = now; t += 0.16;
+      // cellular drift: ~3% of cells flip each tick — visibly alive
+      const flips = Math.max(24, Math.floor(cells.length * 0.03));
+      for (let k = 0; k < flips; k++) {
         const i = Math.floor(Math.random() * cells.length);
         if (cells.length) cells[i] = Math.random();
       }
@@ -239,7 +243,7 @@ function Hero({ reduced }: { reduced: boolean }) {
   return (
     <section className="relative overflow-hidden bg-ink">
       <FieldCanvas pair={GLYPHS[glyphIdx].pair} paused={paused} reduced={reduced} />
-      <div aria-hidden className="absolute inset-0 bg-ink/45" />
+      <div aria-hidden className="absolute inset-0 bg-ink/20 pointer-events-none" />
       <div className="relative max-w-[1240px] mx-auto px-6 pt-10 pb-16 md:pt-14 md:pb-24">
         {/* micro-label bar + glyph controls */}
         <div className="flex flex-wrap items-center justify-between gap-4 font-mono text-[11px] uppercase tracking-[0.16em] text-muted">
@@ -252,9 +256,15 @@ function Hero({ reduced }: { reduced: boolean }) {
               </button>
             ))}
             <button type="button" aria-pressed={paused} aria-label={paused ? "Play field animation" : "Pause field animation"}
+              title={paused ? "Play field animation" : "Pause field animation"}
               onClick={() => setPaused((p) => !p)}
-              className="min-h-[36px] px-3 rounded-full border border-white/25 text-muted hover:border-white hover:text-white transition-colors">
-              {paused ? "▶" : "❚❚"}
+              className={`min-h-[36px] px-3 rounded-full border transition-colors inline-flex items-center gap-2 ${paused ? "bg-electric border-electric text-white" : "border-white/25 text-muted hover:border-white hover:text-white"}`}>
+              {paused ? (
+                <svg aria-hidden width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><path d="M0 0 L10 6 L0 12 Z" /></svg>
+              ) : (
+                <svg aria-hidden width="10" height="12" viewBox="0 0 10 12" fill="currentColor"><rect x="0" y="0" width="3.5" height="12" /><rect x="6.5" y="0" width="3.5" height="12" /></svg>
+              )}
+              <span>{paused ? "Play" : "Pause"}</span>
             </button>
           </div>
         </div>
