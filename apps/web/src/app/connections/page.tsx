@@ -210,7 +210,7 @@ function ConnectionsInner() {
       {error && <p role="alert" className="text-error text-sm">{error}</p>}
       {notice && <p role="status" className="text-success text-sm">{notice}</p>}
 
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid lg:grid-cols-2 gap-4 md:gap-6">
         {SOURCES.map((s) => {
           const conn = bySource.get(s.id);
           const busy = busySource === s.id;
@@ -221,7 +221,7 @@ function ConnectionsInner() {
           return (
             <Card key={s.id}>
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <h2 className="font-bold">
+                <h2 className="font-semibold text-[15px]">
                   <span className="font-mono text-muted mr-2">{s.marker}</span>
                   {s.label}
                   {s.required && <span className="text-muted text-sm font-normal"> · required</span>}
@@ -259,7 +259,7 @@ function ConnectionsInner() {
               {isOAuth && (
                 <div className="mt-5">
                   <button onClick={() => oauthConnect(s.id)} disabled={busy}
-                    className={`${btnCls} w-full text-base py-3`}>
+                    className={`${btnCls} w-full`}>
                     {busy ? "Opening…" : verified ? `Reconnect ${s.label}` : `Connect ${s.label}`}
                   </button>
                   <p className="text-muted text-xs mt-2">
@@ -284,7 +284,7 @@ function ConnectionsInner() {
                     <input name="username" required autoComplete="off"
                       placeholder={`${s.label} profile link or username`}
                       defaultValue={conn?.external_username ?? ""} className={inputCls} />
-                    <button disabled={busy} className={`${btnCls} text-base`}>
+                    <button disabled={busy} className={btnCls}>
                       {busy ? "Connecting…" : verified ? "Reconnect" : `Connect ${s.label}`}
                     </button>
                   </form>
@@ -334,7 +334,7 @@ function ConnectionsInner() {
                   )}
                   <div className="flex gap-3 mt-3 flex-wrap">
                     <input name="pdf" type="file" accept=".pdf,application/pdf" aria-label="LinkedIn profile PDF"
-                      className={`${inputCls} file:mr-3 file:bg-charcoal2 file:text-white file:border-0 file:rounded-full file:px-3 file:py-1`} />
+                      className={`${inputCls} file:mr-3 file:bg-charcoal2 file:text-white file:border-0 file:rounded-md file:px-3 file:py-1`} />
                     <button disabled={busy} className={ghostBtnCls}>Save PDF details</button>
                   </div>
                 </form>
@@ -344,7 +344,7 @@ function ConnectionsInner() {
                 <>
                   <form onSubmit={(e) => manualSave(e, s.id)} className="flex gap-3 mt-4 flex-wrap">
                     <input name="certificate" type="file" accept=".pdf,.png,.jpg,.jpeg"
-                      aria-label="Certificate file" className={`${inputCls} file:mr-3 file:bg-charcoal2 file:text-white file:border-0 file:rounded-full file:px-3 file:py-1`} />
+                      aria-label="Certificate file" className={`${inputCls} file:mr-3 file:bg-charcoal2 file:text-white file:border-0 file:rounded-md file:px-3 file:py-1`} />
                     <input name="username" placeholder="Or type certificate name" className={inputCls} />
                     <button disabled={busy} className={btnCls}>{busy ? "Saving…" : conn ? "Update" : "Save"}</button>
                   </form>

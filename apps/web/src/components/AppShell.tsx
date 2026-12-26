@@ -3,51 +3,56 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, clearToken, getToken, setToken, ApiError, type ApiUser } from "@/lib/api";
-import FieldCanvas, { useReducedMotion } from "@/components/FieldCanvas";
 
 const UserCtx = createContext<ApiUser | null>(null);
 export const useAppUser = () => useContext(UserCtx);
 
-const STUDENT_NAV = [
-  { href: "/dashboard", label: "Overview", short: "Home", desc: "Score + next move" },
-  { href: "/analyzer", label: "Analyzer", short: "Analyze", desc: "Evidence by source" },
-  { href: "/report", label: "Progress Report", short: "Report", desc: "Growth over time" },
-  { href: "/resume", label: "Resume", short: "Resume", desc: "Auto-updated proof" },
-  { href: "/connections", label: "Connections", short: "Connect", desc: "GitHub · LC · HR · LI" },
-  { href: "/classes", label: "My Classes", short: "Classes", desc: "Your classrooms" },
-  { href: "/setup", label: "Guided Setup", short: "Setup", desc: "Finish your profile" },
-];
-const TEACHER_NAV = [
-  { href: "/dashboard", label: "Overview", short: "Home", desc: "Class at a glance" },
-  { href: "/classes", label: "My Classes", short: "Classes", desc: "Invite-only rooms" },
-  { href: "/teacher/students", label: "Students", short: "Students", desc: "Only your members" },
-];
-
-function useScrollProgress() {
-  const [pct, setPct] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const max = document.documentElement.scrollHeight - window.innerHeight;
-        setPct(max > 0 ? Math.min(1, window.scrollY / max) : 0);
-      });
-    };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); cancelAnimationFrame(raf); };
-  }, []);
-  return pct;
+/* ── Small inline SVG icons (18px, stroke) ─────────────────────────────── */
+type IconName = "grid" | "chart" | "report" | "doc" | "link" | "users" | "compass" | "logout";
+const PATHS: Record<IconName, React.ReactNode> = {
+  grid: (<><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>),
+  chart: (<><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></>),
+  report: (<><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" /></>),
+  doc: (<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="M9 13h6M9 17h6" /></>),
+  link: (<><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>),
+  users: (<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
+  compass: (<><circle cx="12" cy="12" r="10" /><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" /></>),
+  logout: (<><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></>),
+};
+function Icon({ name, className = "h-[18px] w-[18px]" }: { name: IconName; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`${className} shrink-0`}>
+      {PATHS[name]}
+    </svg>
+  );
 }
 
+const STUDENT_NAV: { href: string; label: string; short: string; icon: IconName }[] = [
+  { href: "/dashboard", label: "Overview", short: "Home", icon: "grid" },
+  { href: "/analyzer", label: "Analyzer", short: "Analyze", icon: "chart" },
+  { href: "/report", label: "Progress Report", short: "Report", icon: "report" },
+  { href: "/resume", label: "Resume", short: "Resume", icon: "doc" },
+  { href: "/connections", label: "Connections", short: "Connect", icon: "link" },
+  { href: "/classes", label: "My Classes", short: "Classes", icon: "users" },
+  { href: "/setup", label: "Guided Setup", short: "Setup", icon: "compass" },
+];
+const TEACHER_NAV: typeof STUDENT_NAV = [
+  { href: "/dashboard", label: "Overview", short: "Home", icon: "grid" },
+  { href: "/classes", label: "My Classes", short: "Classes", icon: "report" },
+  { href: "/teacher/students", label: "Students", short: "Students", icon: "users" },
+];
+
+function initials(name: string) {
+  return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "D";
+}
 
 /**
- * App shell for every logged-in page: top nav + role-specific sidebar.
+ * Professional app shell: compact sidebar (240px ≥1280, 64px icon rail
+ * 768–1279, bottom nav <768) + top bar + max-width content grid.
  * Auth guard (no token / 401 -> /login) and role guard (wrong role ->
- * blocked panel with a way back, never the other role's data).
- * Also consumes the OAuth callback fragment (#token=...&invite=...).
+ * blocked panel, never the other role's data). Consumes the OAuth
+ * callback fragment (#token=...&invite=...).
  */
 export default function AppShell({
   role,
@@ -60,8 +65,6 @@ export default function AppShell({
   const pathname = usePathname();
   const [user, setUser] = useState<ApiUser | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const progress = useScrollProgress();
-  const reduced = useReducedMotion();
 
   const load = useCallback(async () => {
     const me = await api<{ user: ApiUser }>("/auth/me");
@@ -93,123 +96,151 @@ export default function AppShell({
     router.push("/login");
   }
 
-  if (!user) return (<div className="relative min-h-screen overflow-hidden"><FieldCanvas /><p className="eyebrow relative px-6 py-16">{"// Loading your workspace…"}</p></div>);
+  if (!user) {
+    return (
+      <div className="min-h-screen">
+        <p className="eyebrow px-6 py-16">{"// Loading your workspace…"}</p>
+      </div>
+    );
+  }
 
   const nav = user.role === "teacher" ? TEACHER_NAV : STUDENT_NAV;
   const isActive = (href: string) =>
     href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
   const wrongRole = role && user.role !== role;
+  const current = nav.find((n) => isActive(n.href));
+  const crumb = current?.label ?? (pathname.startsWith("/teacher/students/") ? "Student profile"
+    : pathname.startsWith("/classes/") ? "Class" : "Workspace");
 
   return (
     <UserCtx.Provider value={user}>
-      <div className="ds-app min-h-screen lg:grid lg:grid-cols-[300px_1fr]">
-        {/* ── Left living rail (desktop) ─────────────────────────────── */}
-        <aside className="relative hidden lg:flex lg:flex-col lg:sticky lg:top-0 lg:h-screen overflow-hidden border-r border-white/10">
-          <FieldCanvas />
-          <div aria-hidden className="absolute inset-0 bg-ink/55 pointer-events-none" />
-          <div className="relative flex flex-col h-full px-7 py-7">
-            <Link href="/dashboard" className="font-mono tracking-[0.22em] text-sm">{"// DEVSCOPE"}</Link>
-            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted mt-2">
-              {user.role} workspace <span className="text-electric">+</span>
+      <div className="ds-app min-h-screen">
+        {/* ── Sidebar: 64px icon rail (md) → 240px full (xl) ─────────── */}
+        <aside className="fixed inset-y-0 left-0 z-40 hidden md:flex md:w-16 xl:w-60 flex-col border-r border-white/10 bg-[#0D0D0D]">
+          <div className="flex h-14 items-center gap-2.5 border-b border-white/10 px-3 xl:px-4">
+            <Link href="/dashboard" aria-label="DEVSCOPE overview"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-electric font-mono text-[13px] font-bold text-white">
+              D+
+            </Link>
+            <Link href="/dashboard" className="hidden xl:block min-w-0">
+              <span className="block font-mono text-[13px] font-medium tracking-[0.18em] leading-tight">DEVSCOPE</span>
+              <span className="block text-[11px] capitalize text-muted leading-tight">{user.role} workspace</span>
+            </Link>
+          </div>
+
+          <nav aria-label={user.role === "teacher" ? "Teacher" : "Student"} className="flex-1 overflow-y-auto px-2 xl:px-3 py-3">
+            <p className="hidden xl:block px-2 pb-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted">
+              {user.role === "teacher" ? "// Teacher" : "// Student"}
             </p>
+            <ul className="space-y-0.5">
+              {nav.map((item, i) => {
+                const active = isActive(item.href);
+                return (
+                  <li key={item.href}>
+                    <Link href={item.href} aria-current={active ? "page" : undefined} title={item.label}
+                      className={`group relative flex h-10 items-center justify-center xl:justify-start gap-3 rounded-lg px-2 xl:px-3 text-sm transition-colors ${
+                        active
+                          ? "bg-electric/20 font-medium text-white"
+                          : "text-muted hover:bg-white/5 hover:text-white"}`}>
+                      {active && <span aria-hidden className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r bg-electric" />}
+                      <Icon name={item.icon} className={`h-[18px] w-[18px] ${active ? "text-white" : ""}`} />
+                      <span className="hidden xl:block flex-1 truncate">{item.label}</span>
+                      <span aria-hidden className={`hidden xl:block font-mono text-[10px] ${active ? "text-white/60" : "text-muted/60"}`}>
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      {/* tooltip on icon rail */}
+                      <span aria-hidden className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-md border border-white/10 bg-charcoal px-2.5 py-1.5 text-xs text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 md:block xl:hidden">
+                        {item.label}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
 
-            <nav aria-label={user.role === "teacher" ? "Teacher" : "Student"} className="relative mt-10 flex-1">
-              {/* scroll-progress line */}
-              <span aria-hidden className="absolute left-[3px] top-1 bottom-1 w-px bg-white/15" />
-              <span aria-hidden className="absolute left-[3px] top-1 w-px bg-electric transition-[height] duration-150"
-                style={{ height: `calc(${(progress * 100).toFixed(1)}% - 4px)` }} />
-              <ul className="space-y-1.5 pl-6">
-                {nav.map((item, i) => {
-                  const active = isActive(item.href);
-                  return (
-                    <li key={item.href}>
-                      <Link href={item.href} aria-current={active ? "page" : undefined}
-                        className={`group block rounded-2xl border transition-all duration-300 ${
-                          active
-                            ? "bg-electric border-electric px-5 py-4 shadow-[0_18px_50px_-18px_rgba(0,23,255,0.9)]"
-                            : "border-transparent px-4 py-2.5 hover:border-white/15 hover:bg-white/5"
-                        }`}>
-                        <span className={`font-mono text-[11px] tracking-[0.18em] ${active ? "text-white/75" : "text-electric"}`}>
-                          {String(i + 1).padStart(2, "0")}
-                        </span>
-                        <span className={`block font-bold leading-tight transition-all duration-300 ${
-                          active ? "text-[26px] text-white mt-0.5" : "text-[15px] text-muted group-hover:text-white"}`}>
-                          {item.label}
-                        </span>
-                        {active && <span className="block text-[13px] text-white/80 mt-1">{item.desc}</span>}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </nav>
-
-            <div className="relative border-t border-white/10 pt-5">
-              <span className="bg-electric rounded-full px-3 py-1 text-[11px] font-mono uppercase tracking-wider">{user.role}</span>
-              <p className="text-sm font-medium mt-3 break-words">{user.displayName}</p>
-              <p className="text-muted text-xs break-all">{user.email}</p>
-              <button onClick={logout} className="mt-4 border border-white/25 rounded-full px-5 py-2 min-h-[40px] text-sm hover:border-white transition-colors">
-                Log out
+          <div className="border-t border-white/10 p-2 xl:p-3">
+            <div className="flex items-center justify-center xl:justify-start gap-3 rounded-lg px-1 xl:px-2 py-1.5">
+              <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-electric/25 text-xs font-bold text-white">
+                {initials(user.displayName)}
+              </span>
+              <span className="hidden xl:block min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium leading-tight">{user.displayName}</span>
+                <span className="block truncate text-xs text-muted leading-tight">{user.email}</span>
+              </span>
+              <button onClick={logout} title="Log out" aria-label="Log out"
+                className="hidden xl:flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/5 hover:text-white">
+                <Icon name="logout" className="h-4 w-4" />
               </button>
-              <p aria-hidden className="font-mono text-[10px] text-muted mt-5 tracking-[0.18em]">
-                ALT {String(Math.round(progress * 1000)).padStart(4, "0")}M · {Math.round(progress * 100)}%
-              </p>
             </div>
+            <button onClick={logout} title="Log out" aria-label="Log out"
+              className="mt-1 flex h-10 w-full items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/5 hover:text-white xl:hidden">
+              <Icon name="logout" />
+            </button>
           </div>
         </aside>
 
-        {/* ── Mobile top bar ─────────────────────────────────────────── */}
-        <header className="lg:hidden sticky top-0 z-40 bg-ink/90 backdrop-blur border-b border-white/10">
-          <div className="px-5 py-3.5 flex items-center justify-between gap-3">
-            <Link href="/dashboard" className="font-mono tracking-[0.2em] text-sm">{"// DEVSCOPE"}</Link>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="bg-electric rounded-full px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider shrink-0">{user.role}</span>
-              <span className="text-sm truncate">{user.displayName}</span>
-              <button onClick={logout} className="border border-white/25 rounded-full px-3.5 py-1.5 min-h-[36px] text-xs shrink-0">Log out</button>
+        {/* ── Main column ─────────────────────────────────────────────── */}
+        <div className="md:pl-16 xl:pl-60">
+          <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-white/10 bg-ink/90 px-4 backdrop-blur sm:px-6">
+            <Link href="/dashboard" className="flex items-center gap-2 md:hidden">
+              <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-lg bg-electric font-mono text-[13px] font-bold">D+</span>
+              <span className="font-mono text-[13px] font-medium tracking-[0.18em]">DEVSCOPE</span>
+            </Link>
+            <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-2 text-sm min-w-0">
+              <span className="capitalize text-muted">{user.role}</span>
+              <span aria-hidden className="text-muted/60">/</span>
+              <span className="truncate font-medium">{crumb}</span>
+            </nav>
+            <div className="ml-auto flex items-center gap-3">
+              <span className="rounded-full border border-electric/50 bg-electric/15 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-white">
+                {user.role}
+              </span>
+              <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-full bg-electric/25 text-xs font-bold">
+                {initials(user.displayName)}
+              </span>
+              <button onClick={logout}
+                className="flex h-9 items-center gap-2 rounded-lg border border-white/15 px-3 text-sm text-muted transition-colors hover:border-white/40 hover:text-white">
+                <Icon name="logout" className="h-4 w-4" />
+                <span className="hidden sm:inline">Log out</span>
+              </button>
             </div>
-          </div>
-          <span aria-hidden className="block h-[2px] bg-white/10">
-            <span className="block h-full bg-electric transition-[width] duration-150" style={{ width: `${progress * 100}%` }} />
-          </span>
-        </header>
+          </header>
 
-        {/* ── Page content (separate route per page) ─────────────────── */}
-        <main key={pathname} className={`min-w-0 px-5 sm:px-8 xl:px-12 py-8 lg:py-12 pb-32 lg:pb-16 ${reduced ? "" : "ds-page-enter"}`}>
-          <div className="max-w-[1060px] mx-auto">
+          <main key={pathname} className="ds-page-enter mx-auto w-full max-w-[1200px] px-4 py-6 pb-24 sm:px-6 md:pb-10">
             {error && <p role="alert" className="text-error text-sm mb-6">{error}</p>}
             {wrongRole ? (
-              <section className="relative overflow-hidden bg-charcoal border border-white/10 rounded-[24px] p-8 md:p-12">
+              <section className="rounded-2xl border border-white/10 bg-charcoal/50 p-6 md:p-8">
                 <p className="eyebrow">{"// Wrong workspace"}</p>
-                <h1 className="text-4xl md:text-5xl font-bold mt-4 leading-[1.02]">This page is for {role}s.</h1>
-                <p className="text-muted mt-4 max-w-xl">
+                <h1 className="mt-3 text-2xl font-semibold tracking-tight">This page is for {role}s.</h1>
+                <p className="text-muted mt-2 max-w-xl text-sm leading-relaxed">
                   You are signed in as a {user.role} ({user.email}), so this {role} page is not
                   available to your account. Your own workspace has everything for your role.
                 </p>
-                <Link href="/dashboard" className="inline-flex items-center bg-electric rounded-full px-7 py-3.5 min-h-[44px] mt-8 font-medium">
+                <Link href="/dashboard"
+                  className="mt-6 inline-flex h-10 items-center rounded-lg bg-electric px-4 text-sm font-medium transition hover:brightness-125">
                   Go to my {user.role} overview →
                 </Link>
               </section>
             ) : (
               children
             )}
-          </div>
-        </main>
+          </main>
+        </div>
 
-        {/* ── Mobile bottom bar (labelled, active expands) ───────────── */}
+        {/* ── Bottom nav (<768) ───────────────────────────────────────── */}
         <nav aria-label={user.role === "teacher" ? "Teacher" : "Student"}
-          className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-ink/92 backdrop-blur border-t border-white/10">
-          <ul className="flex items-stretch px-2 py-2 gap-1 overflow-x-auto">
-            {nav.map((item, i) => {
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#0D0D0D]/95 backdrop-blur md:hidden">
+          <ul className="flex items-stretch px-1 py-1.5">
+            {nav.map((item) => {
               const active = isActive(item.href);
               return (
-                <li key={item.href} className={active ? "flex-[1.6]" : "flex-1"}>
+                <li key={item.href} className="flex-1 min-w-0">
                   <Link href={item.href} aria-current={active ? "page" : undefined}
-                    className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-2 min-h-[52px] transition-all duration-300 ${
-                      active ? "bg-electric text-white" : "text-muted"}`}>
-                    <span className={`font-mono text-[10px] tracking-widest ${active ? "text-white/75" : "text-electric"}`}>
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
-                    <span className={`text-[11px] leading-none whitespace-nowrap ${active ? "font-bold text-[13px]" : ""}`}>{item.short}</span>
+                    className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 transition-colors ${
+                      active ? "bg-electric/20 text-white" : "text-muted"}`}>
+                    <Icon name={item.icon} className="h-5 w-5" />
+                    <span className={`max-w-full truncate text-[10px] leading-none ${active ? "font-semibold" : ""}`}>{item.short}</span>
                   </Link>
                 </li>
               );

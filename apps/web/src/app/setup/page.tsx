@@ -39,7 +39,7 @@ function SetupInner() {
       <PageHeader index="07" eyebrow="Guided setup" title="Set up your DEVSCOPE profile"
         sub="Required: GitHub + LinkedIn + LeetCode or HackerRank. Certificates if you have them." />
       <Card className={requiredDone ? "bg-electric border-electric" : ""}>
-        <h2 className="font-bold text-lg">
+        <h2 className="font-semibold text-base">
           {requiredDone ? "Required sources saved ✅" : "Setup in progress"}
         </h2>
         <p className={`text-sm mt-1 ${requiredDone ? "text-white/80" : "text-muted"}`}>
@@ -48,9 +48,9 @@ function SetupInner() {
             : `${connections.length} of ${SOURCES.length} sources saved. Finish the required ones below.`}
         </p>
       </Card>
-      <ol className="space-y-3">
+      <ol className="space-y-2">
         {steps.map((step) => (
-          <li key={step.n} className="bg-charcoal border border-white/10 rounded-[20px] p-5 flex gap-4 items-start">
+          <li key={step.n} className="border border-white/10 bg-charcoal/50 rounded-xl px-4 py-3.5 flex gap-3.5 items-start">
             <span aria-hidden className={`font-mono ${step.done ? "text-success" : "text-muted"}`}>
               {step.done ? "✓" : step.n}
             </span>
@@ -62,7 +62,7 @@ function SetupInner() {
         ))}
       </ol>
       <Card>
-        <h2 className="font-bold">Connection status</h2>
+        <h2 className="font-semibold text-[15px]">Connection status</h2>
         <ul className="mt-4 space-y-3 text-sm">
           {SOURCES.map((s) => (
             <li key={s.id} className="flex items-center justify-between gap-3">

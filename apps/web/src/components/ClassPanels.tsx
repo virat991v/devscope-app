@@ -26,7 +26,7 @@ export function CreateClassPanel({ onCreated }: { onCreated: () => void }) {
 
   return (
     <Card>
-      <h2 className="font-bold">Create a class</h2>
+      <h2 className="font-semibold text-[15px]">Create a class</h2>
       <form onSubmit={createClass} className="flex gap-3 mt-4 flex-wrap">
         <input name="name" required maxLength={120} placeholder="Class name, e.g. SE-A 2026" className={inputCls} />
         <button disabled={busy} className={btnCls}>{busy ? "Creating…" : "Create"}</button>
@@ -62,7 +62,7 @@ export function JoinClassPanel({ onJoined }: { onJoined: () => void }) {
 
   return (
     <Card>
-      <h2 className="font-bold">Join a class</h2>
+      <h2 className="font-semibold text-[15px]">Join a class</h2>
       <p className="text-muted text-sm mt-1">Paste the invite link your teacher shared.</p>
       <form onSubmit={joinByToken} className="flex gap-3 mt-4 flex-wrap">
         <input name="token" required placeholder="Paste invite link or token" className={inputCls} />
@@ -83,11 +83,11 @@ export function ClassList({ classes, role }: { classes: ApiClass[]; role: "stude
       </p>
     );
   return (
-    <ul className="space-y-3 mt-4">
+    <ul className="space-y-2 mt-3">
       {classes.map((c) => (
-        <li key={c.id} className="bg-charcoal/80 border border-white/10 rounded-[20px] p-5 hover:border-electric/60 transition-colors">
+        <li key={c.id} className="border border-white/10 bg-charcoal/50 rounded-xl px-4 py-3.5 hover:border-electric/60 transition-colors">
           <div className="flex items-center justify-between gap-4 flex-wrap">
-            <Link href={`/classes/${c.id}`} className="font-bold text-lg hover:text-electric transition-colors">
+            <Link href={`/classes/${c.id}`} className="font-medium text-[15px] hover:text-electric transition-colors">
               {c.name} <span aria-hidden="true">→</span>
             </Link>
             <span className="text-muted text-sm">

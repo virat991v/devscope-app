@@ -11,9 +11,9 @@ export function ScoreBreakdown({ data }: { data: AnalyzerData }) {
   return (
     <div>
       <div className="flex items-end gap-4 flex-wrap">
-        <p className="font-mono text-6xl md:text-7xl font-bold leading-none tracking-tight">
+        <p className="font-mono text-5xl md:text-6xl font-bold leading-none tracking-tight">
           {score.total != null ? score.total : "—"}
-          <span className="text-2xl text-muted"> / 1000</span>
+          <span className="text-xl text-muted"> / 1000</span>
         </p>
         <p className="text-muted text-sm pb-1.5">
           {score.total != null
@@ -47,9 +47,9 @@ export function ScoreBreakdown({ data }: { data: AnalyzerData }) {
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="bg-ink/70 border border-white/10 rounded-[16px] px-4 py-3.5">
+    <div className="bg-ink/70 border border-white/10 rounded-xl px-4 py-3">
       <p className="eyebrow">{`// ${label}`}</p>
-      <p className="font-mono text-2xl font-bold mt-1.5">{value}</p>
+      <p className="font-mono text-xl font-bold mt-1">{value}</p>
     </div>
   );
 }
@@ -134,10 +134,10 @@ export function SourceStats({ snapshot }: { snapshot: SourceSnapshot }) {
 
 export function SourceSummaryList({ data }: { data: AnalyzerData }) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {data.sources.map(({ source, status, snapshot }) => (
         <div key={source} className="border-b border-white/5 pb-5 last:border-0 last:pb-0">
-          <h3 className="font-bold">
+          <h3 className="font-semibold text-[15px]">
             <span className="font-mono text-muted mr-2">{sourceMeta(source).marker}</span>
             {sourceMeta(source).label}
             <span className="font-mono text-xs text-muted ml-3 uppercase tracking-wider">

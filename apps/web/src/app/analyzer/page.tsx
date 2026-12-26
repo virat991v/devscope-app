@@ -27,7 +27,7 @@ function AnalyzerInner() {
         sub="Every claim traces to source evidence with a date. Unavailable data is labelled unavailable — missing is never scored as zero." />
 
       <Card>
-        <h2 className="font-bold">DEVSCOPE score rubric — /1000</h2>
+        <h2 className="font-semibold text-[15px]">DEVSCOPE score rubric — /1000</h2>
         <p className="text-muted text-sm mt-1">
           Partial score from your synced sources. A missing source is excluded
           and the rest renormalised — it never counts as 0.
@@ -39,11 +39,11 @@ function AnalyzerInner() {
       </Card>
 
       <div>
-        <div role="tablist" aria-label="Sources" className="flex gap-2 flex-wrap">
+        <div role="tablist" aria-label="Sources" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg border border-white/10 bg-white/5 p-1">
           {SOURCES.map((s) => (
             <button key={s.id} role="tab" aria-selected={tab === s.id} onClick={() => setTab(s.id)}
-              className={`rounded-full px-5 py-2.5 min-h-[40px] border text-sm transition-colors ${
-                tab === s.id ? "bg-electric border-electric text-white font-bold" : "border-white/10 bg-charcoal text-muted hover:text-white"}`}>
+              className={`h-9 rounded-md px-3.5 text-sm transition-colors ${
+                tab === s.id ? "bg-electric text-white font-medium" : "text-muted hover:bg-white/5 hover:text-white"}`}>
               {s.label}
             </button>
           ))}
@@ -51,7 +51,7 @@ function AnalyzerInner() {
 
         <Card className="mt-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <h2 className="font-bold text-lg">
+            <h2 className="font-semibold text-base">
               <span className="font-mono text-muted mr-2">{meta.marker}</span>{meta.label}
             </h2>
             <StatusPill connection={conn} />

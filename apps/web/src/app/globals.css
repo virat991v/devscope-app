@@ -28,10 +28,12 @@ body { background: #0a0a0a; color: #fff; }
   .ds-home .ds-caret::after { display: none; }
 }
 
-/* App pages (dashboard redesign) — scoped under .ds-app */
-.ds-app .ds-page-enter { animation: ds-page-enter .55s cubic-bezier(.22,1,.36,1) both; }
-@keyframes ds-page-enter { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+/* App pages (professional grid system) — scoped under .ds-app */
+.ds-app { font-size: 15px; }
+.ds-app .ds-page-enter { animation: ds-page-enter .3s cubic-bezier(.22,1,.36,1) both; }
+@keyframes ds-page-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .ds-app .ds-bar { animation: ds-bar 1.1s cubic-bezier(.22,1,.36,1) both; transform-origin: left; }
+.ds-app ::selection { background: #0017ff; color: #fff; }
 @media (prefers-reduced-motion: reduce) {
   .ds-app .ds-page-enter { animation: none; }
 }

@@ -30,7 +30,7 @@ function ClassInner() {
       <div>
         <PageHeader eyebrow="Class" title="Could not open this class" />
         <p role="alert" className="text-error mt-6">{error}</p>
-        <Link href="/classes" className="inline-flex items-center mt-6 border border-white/20 rounded-full px-5 py-2 min-h-[40px]">
+        <Link href="/classes" className="mt-6 inline-flex h-10 items-center rounded-lg border border-white/20 px-4 text-sm transition-colors hover:border-white/50">
           ← Back to my classes
         </Link>
       </div>
@@ -52,10 +52,10 @@ function ClassInner() {
         <>
           <Card>
             <div className="flex items-center justify-between gap-4 flex-wrap">
-              <h2 className="font-bold">Students ({members?.length ?? 0})</h2>
+              <h2 className="font-semibold text-[15px]">Students ({members?.length ?? 0})</h2>
               <input value={search} onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search students" aria-label="Search students"
-                className="bg-ink border border-white/15 rounded-control px-4 py-2.5 min-h-[40px]" />
+                className="h-10 w-full sm:w-64 rounded-lg border border-white/15 bg-ink px-3.5 text-sm outline-none transition-colors focus:border-electric" />
             </div>
             {!members || members.length === 0 ? (
               <p className="text-muted text-sm mt-4">No students joined yet. Share the invite link shown when you created this class.</p>
@@ -65,7 +65,7 @@ function ClassInner() {
               <div className="overflow-x-auto mt-4">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left text-muted border-b border-white/10">
+                    <tr className="text-left text-xs uppercase tracking-wider text-muted border-b border-white/10">
                       <th className="py-2 pr-4 font-medium">Student</th>
                       <th className="py-2 pr-4 font-medium">Email</th>
                       <th className="py-2 font-medium">Joined</th>
@@ -73,7 +73,7 @@ function ClassInner() {
                   </thead>
                   <tbody>
                     {visibleMembers.map((m) => (
-                      <tr key={m.id} className="border-b border-white/5">
+                      <tr key={m.id} className="border-b border-white/5 transition-colors hover:bg-white/[0.03]">
                         <td className="py-3 pr-4">
                           <Link href={`/teacher/students/${m.id}`} className="font-medium hover:text-electric">
                             {m.display_name} <span aria-hidden="true">→</span>
@@ -89,7 +89,7 @@ function ClassInner() {
             )}
           </Card>
           <Card>
-            <h2 className="font-bold">Invite link</h2>
+            <h2 className="font-semibold text-[15px]">Invite link</h2>
             <p className="text-muted text-sm mt-2">
               Invite links are shown once when a class is created. Regenerating or
               revoking an invite link arrives in a later phase — for now, create a
@@ -100,9 +100,9 @@ function ClassInner() {
         </>
       ) : (
         <>
-          <section className="bg-electric rounded-[22px] p-7">
+          <section className="bg-electric rounded-2xl p-6">
             <p className="eyebrow text-white/70">{"// Membership"}</p>
-            <h2 className="font-bold text-xl mt-2">You&apos;re in this class ✅</h2>
+            <h2 className="font-semibold text-lg mt-2">You&apos;re in this class ✅</h2>
             {membership && <p className="text-white/80 text-sm mt-1">Joined {membership.joined_at}</p>}
             <p className="text-white/80 text-sm mt-2">
               Your teacher can see your Analyzer, progress report and resume for
@@ -110,7 +110,7 @@ function ClassInner() {
             </p>
           </section>
           <Card>
-            <h2 className="font-bold">Your next steps</h2>
+            <h2 className="font-semibold text-[15px]">Your next steps</h2>
             <ol className="text-sm mt-4 space-y-2 list-decimal list-inside text-muted">
               <li><Link href="/connections" className="text-white hover:underline underline-offset-4">Connect GitHub, LinkedIn and a coding platform</Link></li>
               <li><Link href="/setup" className="text-white hover:underline underline-offset-4">Finish guided setup</Link></li>

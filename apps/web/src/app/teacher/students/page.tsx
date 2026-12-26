@@ -27,10 +27,10 @@ function StudentsInner() {
       {error && <p role="alert" className="text-error text-sm">{error}</p>}
       <Card>
         <div className="flex items-center justify-between gap-4 flex-wrap">
-          <h2 className="font-bold">All students ({students?.length ?? "…"})</h2>
+          <h2 className="font-semibold text-[15px]">All students ({students?.length ?? "…"})</h2>
           <input value={search} onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, email or class" aria-label="Search students"
-            className="bg-ink border border-white/15 rounded-control px-4 py-2.5 min-h-[40px]" />
+            className="h-10 w-full sm:w-64 rounded-lg border border-white/15 bg-ink px-3.5 text-sm outline-none transition-colors focus:border-electric" />
         </div>
         {students === null ? (
           <p className="eyebrow mt-4">{"// Loading students…"}</p>
@@ -45,7 +45,7 @@ function StudentsInner() {
           <div className="overflow-x-auto mt-4">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-muted border-b border-white/10">
+                <tr className="text-left text-xs uppercase tracking-wider text-muted border-b border-white/10">
                   <th className="py-2 pr-4 font-medium">Student</th>
                   <th className="py-2 pr-4 font-medium">Email</th>
                   <th className="py-2 font-medium">Classes</th>
@@ -53,7 +53,7 @@ function StudentsInner() {
               </thead>
               <tbody>
                 {visible.map((s) => (
-                  <tr key={s.id} className="border-b border-white/5">
+                  <tr key={s.id} className="border-b border-white/5 transition-colors hover:bg-white/[0.03]">
                     <td className="py-3 pr-4">
                       <Link href={`/teacher/students/${s.id}`} className="font-medium hover:text-electric">
                         {s.display_name} <span aria-hidden="true">→</span>

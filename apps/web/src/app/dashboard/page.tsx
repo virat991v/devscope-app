@@ -33,11 +33,11 @@ function StudentOverview() {
       <PageHeader index="01" eyebrow="Student overview" title={`Hello, ${user.displayName}`}
         sub="Your evidence-backed developer profile, in one place." />
 
-      <section className="relative overflow-hidden bg-electric rounded-[26px] p-8 md:p-10 shadow-[0_30px_80px_-30px_rgba(0,23,255,0.8)]">
+      <section className="relative overflow-hidden bg-electric rounded-2xl p-6 md:p-8">
         <p className="eyebrow text-white/70">{"// DEVSCOPE score"}</p>
         {analyzer?.score.total != null ? (
           <>
-            <h2 className="text-6xl md:text-7xl font-bold mt-3 font-mono tracking-tight">{analyzer.score.total}<span className="text-2xl text-white/70"> / 1000</span></h2>
+            <h2 className="text-5xl md:text-6xl font-bold mt-3 font-mono tracking-tight">{analyzer.score.total}<span className="text-2xl text-white/70"> / 1000</span></h2>
             <p className="text-white/80 mt-2 max-w-2xl">
               Partial score from {analyzer.score.availableWeight}/1000 available weight
               ({analyzer.score.components.filter((c) => c.status === "scored").map((c) => `${c.label} ${c.points}/${c.weight}`).join(" · ")}).
@@ -46,7 +46,7 @@ function StudentOverview() {
           </>
         ) : (
           <>
-            <h2 className="text-3xl font-bold mt-3">No score yet — connect + sync your sources</h2>
+            <h2 className="text-2xl font-semibold mt-3">No score yet — connect + sync your sources</h2>
             <p className="text-white/80 mt-2 max-w-2xl">
               Your score is built only from real evidence (GitHub, LeetCode/HackerRank,
               LinkedIn, certificates). Missing sources are labelled unavailable and
@@ -55,15 +55,15 @@ function StudentOverview() {
           </>
         )}
         <div className="flex gap-3 mt-6 flex-wrap">
-          <Link href="/connections" className="bg-white text-electric rounded-full px-6 py-3 min-h-[40px] inline-flex items-center">Connect sources →</Link>
-          <Link href="/analyzer" className="border border-white/40 rounded-full px-6 py-3 min-h-[40px] inline-flex items-center">Open Analyzer</Link>
+          <Link href="/connections" className="bg-white text-electric rounded-lg px-4 h-10 text-sm font-medium inline-flex items-center">Connect sources →</Link>
+          <Link href="/analyzer" className="border border-white/40 rounded-lg px-4 h-10 text-sm inline-flex items-center">Open Analyzer</Link>
         </div>
       </section>
 
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid md:grid-cols-2 gap-4 md:gap-6">
         <Card>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-bold">Connections</h2>
+            <h2 className="font-semibold text-[15px]">Connections</h2>
             <span className="font-mono text-sm text-muted">{connected} / {SOURCES.length}</span>
           </div>
           <ul className="mt-4 space-y-3 text-sm">
@@ -78,7 +78,7 @@ function StudentOverview() {
         </Card>
 
         <Card>
-          <h2 className="font-bold">Next steps</h2>
+          <h2 className="font-semibold text-[15px]">Next steps</h2>
           <ol className="mt-4 space-y-3 text-sm list-none">
             {[
               { done: connected > 0, label: "Connect GitHub + LinkedIn", href: "/connections" },
@@ -100,7 +100,7 @@ function StudentOverview() {
       <JoinClassPanel onJoined={load} />
 
       <section>
-        <h2 className="font-bold text-lg">My classes</h2>
+        <h2 className="font-semibold text-base">My classes</h2>
         <ClassList classes={classes} role="student" />
       </section>
     </div>
@@ -127,15 +127,15 @@ function TeacherOverview() {
       <PageHeader index="01" eyebrow="Teacher overview" title={`Hello, ${user.displayName}`}
         sub="Your classes and only your class members — student data stays private to their class teacher." />
 
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-2 gap-4 md:gap-6">
         <Card>
           <p className="eyebrow">{"// Classes"}</p>
-          <p className="text-6xl md:text-7xl font-bold mt-3 font-mono tracking-tight">{classes.length}</p>
+          <p className="text-4xl md:text-5xl font-bold mt-3 font-mono tracking-tight">{classes.length}</p>
           <Link href="/classes" className="inline-block mt-3 text-sm underline underline-offset-4">View my classes →</Link>
         </Card>
         <Card>
           <p className="eyebrow">{"// Students"}</p>
-          <p className="text-6xl md:text-7xl font-bold mt-3 font-mono tracking-tight">{totalStudents ?? "…"}</p>
+          <p className="text-4xl md:text-5xl font-bold mt-3 font-mono tracking-tight">{totalStudents ?? "…"}</p>
           <Link href="/teacher/students" className="inline-block mt-3 text-sm underline underline-offset-4">View all students →</Link>
         </Card>
       </div>
@@ -143,7 +143,7 @@ function TeacherOverview() {
       <CreateClassPanel onCreated={load} />
 
       <section>
-        <h2 className="font-bold text-lg">My classes</h2>
+        <h2 className="font-semibold text-base">My classes</h2>
         <ClassList classes={classes} role="teacher" />
       </section>
     </div>

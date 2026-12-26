@@ -10,9 +10,9 @@ function ResumeInner() {
         sub="Generated only from supported evidence — factual projects, skills and certificates. No invented facts, ever." />
 
       {/* Paper-like preview sheet with the real account identity only. */}
-      <section className="bg-cream text-[#14161A] rounded-[26px] p-8 md:p-12 shadow-[0_30px_80px_-40px_rgba(242,237,227,0.35)]">
+      <section className="bg-cream text-[#14161A] rounded-2xl p-6 md:p-10">
         <p className="font-mono text-xs uppercase tracking-widest text-[#14161A]/60">{"// Resume preview"}</p>
-        <h2 className="text-4xl font-bold mt-4">{user.displayName}</h2>
+        <h2 className="text-3xl font-bold mt-3">{user.displayName}</h2>
         <p className="text-[#14161A]/70 mt-1">{user.email}</p>
         <div className="border-t border-[#14161A]/15 mt-8 pt-6 space-y-6 text-sm">
           {["Projects", "Skills", "Coding profiles", "Certificates"].map((section) => (
@@ -31,7 +31,7 @@ function ResumeInner() {
           title="Download not available yet"
           body="Your downloadable PDF resume is generated after the Analyzer verifies your evidence (Phase 4) and auto-updates after every successful sync. Connect your sources first so there is real evidence to write from."
           ctaHref="/connections" ctaLabel="Connect sources" />
-        <button disabled className="border border-white/20 rounded-full px-6 py-3 min-h-[40px] mt-5 text-sm opacity-50 cursor-not-allowed"
+        <button disabled className="border border-white/20 rounded-lg px-4 h-10 mt-4 text-sm opacity-50 cursor-not-allowed"
           title="Available after your first Analyzer run">
           Download PDF — after first analysis
         </button>

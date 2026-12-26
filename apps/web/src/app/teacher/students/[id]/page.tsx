@@ -32,7 +32,7 @@ function StudentInner() {
         <PageHeader eyebrow="Student" title="Could not open this student" />
         <p role="alert" className="text-error mt-6">{error}</p>
         <p className="text-muted text-sm mt-2">Teachers can only view students who joined their own classes.</p>
-        <Link href="/teacher/students" className="inline-flex items-center mt-6 border border-white/20 rounded-full px-5 py-2 min-h-[40px]">
+        <Link href="/teacher/students" className="mt-6 inline-flex h-10 items-center rounded-lg border border-white/20 px-4 text-sm transition-colors hover:border-white/50">
           ← Back to students
         </Link>
       </div>
@@ -50,7 +50,7 @@ function StudentInner() {
         sub={`${student.email} · Student${student.createdAt ? ` · Joined DEVSCOPE ${student.createdAt}` : ""}`} />
 
       <Card>
-        <h2 className="font-bold">Your classes with this student</h2>
+        <h2 className="font-semibold text-[15px]">Your classes with this student</h2>
         <ul className="mt-3 space-y-2 text-sm">
           {classes.map((c) => (
             <li key={c.id} className="flex items-center justify-between gap-3 flex-wrap">
@@ -62,7 +62,7 @@ function StudentInner() {
       </Card>
 
       <Card>
-        <h2 className="font-bold">Connections</h2>
+        <h2 className="font-semibold text-[15px]">Connections</h2>
         <ul className="mt-4 space-y-3 text-sm">
           {SOURCES.map((s) => {
             const conn = bySource.get(s.id);
@@ -84,7 +84,7 @@ function StudentInner() {
         </div>
       </Card>
 
-      <div className="grid md:grid-cols-2 gap-6">
+      <div className="grid md:grid-cols-2 gap-4 md:gap-6">
         <Card>
           <p className="eyebrow">{"// Progress report"}</p>
           <div className="mt-3">
@@ -98,7 +98,7 @@ function StudentInner() {
             <EmptyState title="No resume yet"
               body="The evidence-only AI resume is generated after analysis (Phase 4). No invented facts." />
           </div>
-          <button disabled className="border border-white/20 rounded-full px-5 py-2 min-h-[40px] mt-4 text-sm opacity-50 cursor-not-allowed"
+          <button disabled className="border border-white/20 rounded-lg px-4 h-10 mt-4 text-sm opacity-50 cursor-not-allowed"
             title="Available after the student's first Analyzer run">
             Download resume — after first analysis
           </button>

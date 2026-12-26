@@ -24,7 +24,7 @@ function ClassesInner() {
         ? <CreateClassPanel onCreated={load} />
         : <JoinClassPanel onJoined={load} />}
       <section>
-        <h2 className="font-bold text-lg">Your classes ({classes.length})</h2>
+        <h2 className="font-semibold text-base">Your classes ({classes.length})</h2>
         <ClassList classes={classes} role={user.role} />
       </section>
     </div>

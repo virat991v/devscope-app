@@ -15,7 +15,7 @@ export default function ReportPage() {
             ctaHref="/connections" ctaLabel="Connect sources" />
         </Card>
         <Card>
-          <h2 className="font-bold">What your report will contain</h2>
+          <h2 className="font-semibold text-[15px]">What your report will contain</h2>
           <ul className="mt-4 space-y-3 text-sm text-muted">
             {[
               ["01 / Platform breakdown", "GitHub, LeetCode/HackerRank, LinkedIn and certificates — platform scores shown separately from your DEVSCOPE score."],
